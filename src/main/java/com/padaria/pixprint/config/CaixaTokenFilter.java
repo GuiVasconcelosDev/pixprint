@@ -1,0 +1,48 @@
+package com.padaria.pixprint.config;
+
+import java.io.IOException;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import com.padaria.pixprint.controller.CaixaAuthController;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+@Component
+public class CaixaTokenFilter extends OncePerRequestFilter {
+
+    private final CaixaAuthController authController;
+
+    public CaixaTokenFilter(CaixaAuthController authController) {
+        this.authController = authController;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return !uri.startsWith("/api/caixa") || uri.equals("/api/caixa/login");
+    }
+
+    @Override
+    protected void doFilterInternal(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain) throws ServletException, IOException {
+
+        String token = request.getHeader("X-Caixa-Token");
+
+        if (!authController.isSessaoValida(token)) {
+            response.setStatus(HttpStatus.UNAUTHORIZED.value());
+            response.setContentType("application/json;charset=UTF-8");
+            response.getWriter().write("{\"erro\":\"Sessão expirada ou não autenticada.\"}");
+            return;
+        }
+
+        filterChain.doFilter(request, response);
+    }
+}

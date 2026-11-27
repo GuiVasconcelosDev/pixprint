@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>Fechamento de Caixa - Vale Pão</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #f4f1ea; color: #2c1e16; padding: 24px; min-height: 100vh; }
+
+    /* Tela de Login */
+    .login-card {
+      max-width: 390px;
+      margin: 70px auto;
+      background: #fff;
+      border-radius: 20px;
+      padding: 32px 28px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.08);
+    }
+    .login-card h2 { color: #5c3317; font-size: 1.5rem; margin-bottom: 6px; }
+    .login-card p { color: #6e5a4f; font-size: 0.95rem; margin-bottom: 20px; }
+    .login-form { display: flex; flex-direction: column; gap: 12px; }
+    .login-form input {
+      padding: 12px 14px;
+      border: 2px solid #e2d9ce;
+      border-radius: 10px;
+      font-size: 1rem;
+      outline: none;
+    }
+    .login-form input:focus { border-color: #d97706; }
+    .btn-entrar {
+      background: #d97706;
+      color: #fff;
+      border: none;
+      padding: 13px;
+      border-radius: 10px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+    .btn-entrar:hover { background: #b45309; }
+    .erro-msg { color: #b91c1c; font-size: 0.9rem; display: none; }
+
+    /* Painel do Caixa */
+    .container { max-width: 820px; margin: 0 auto; background: #fff; border-radius: 20px; padding: 28px; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
+    .topo { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+    h1 { color: #5c3317; font-size: 1.6rem; }
+    .filtro { display: flex; gap: 8px; flex-wrap: wrap; }
+    input[type="date"] { padding: 10px 14px; border: 2px solid #e2d9ce; border-radius: 10px; font-size: 1rem; }
+    button { background: #5c3317; color: #fff; border: none; padding: 10px 18px; border-radius: 10px; font-weight: 600; cursor: pointer; }
+    .btn-sair { background: #dc2626; }
+    .btn-sair:hover { background: #b91c1c; }
+
+    .resumo { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+    .card { background: #fef3c7; padding: 20px; border-radius: 14px; }
+    .card.verde { background: #dcfce7; color: #166534; }
+    .card span { display: block; font-size: 0.9rem; opacity: 0.85; margin-bottom: 4px; }
+    .card strong { font-size: 1.9rem; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid #eee; }
+    th { color: #6e5a4f; font-weight: 600; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: #dcfce7; color: #166534; }
+    .badge.erro { background: #fee2e2; color: #991b1b; }
+
+    .btn-reimprimir {
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-reimprimir:hover { background: #0369a1; }
+    .btn-reimprimir:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+
+  <!-- Tela de Login -->
+  <div id="tela-login" class="login-card">
+    <h2>Acesso ao Caixa</h2>
+    <p>Informe usuário e senha para conferir o fechamento Pix.</p>
+    <form class="login-form" onsubmit="fazerLogin(event)">
+      <input type="text" id="login-usuario" placeholder="Usuário" autocomplete="username" required />
+      <input type="password" id="login-senha" placeholder="Senha" autocomplete="current-password" required />
+      <p id="login-erro" class="erro-msg">Usuário ou senha inválidos.</p>
+      <button type="submit" class="btn-entrar">Entrar</button>
+    </form>
+  </div>
+
+  <!-- Painel Principal -->
+  <div id="painel-caixa" class="container" style="display: none;">
+    <div class="topo">
+      <h1>Fechamento de Caixa Pix</h1>
+      <div class="filtro">
+        <input type="date" id="data-filtro" />
+        <button onclick="carregarFechamento()">Consultar</button>
+        <button class="btn-sair" onclick="sairCaixa()">Sair</button>
+      </div>
+    </div>
+
+    <div class="resumo">
+      <div class="card">
+        <span>Fichas Emitidas</span>
+        <strong id="qtd-fichas">0</strong>
+      </div>
+      <div class="card verde">
+        <span>Total Recebido (Pix)</span>
+        <strong id="total-vendido">R$ 0,00</strong>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Hora Pagamento</th>
+          <th>Ficha ID</th>
+          <th>Valor</th>
+          <th>Status</th>
+          <th>Ação</th>
+        </tr>
+      </thead>
+      <tbody id="tabela-fichas"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const inputData = document.getElementById('data-filtro');
+    inputData.value = new Date().toISOString().split('T')[0];
+
+    async function fazerLogin(event) {
+      event.preventDefault();
+      const erroEl = document.getElementById('login-erro');
+      erroEl.style.display = 'none';
+
+      const usuario = document.getElementById('login-usuario').value.trim();
+      const senha = document.getElementById('login-senha').value;
+
+      try {
+        const resp = await fetch('/api/caixa/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ usuario, senha })
+        });
+
+        if (!resp.ok) {
+          erroEl.style.display = 'block';
+          return;
+        }
+
+        const { token } = await resp.json();
+        sessionStorage.setItem('caixa_token', token);
+        document.getElementById('login-senha').value = '';
+        mostrarPainel();
+      } catch (e) {
+        erroEl.textContent = 'Erro ao conectar com o servidor.';
+        erroEl.style.display = 'block';
+      }
+    }
+
+    function mostrarPainel() {
+      document.getElementById('tela-login').style.display = 'none';
+      document.getElementById('painel-caixa').style.display = 'block';
+      carregarFechamento();
+    }
+
+    function voltarParaLogin() {
+      sessionStorage.removeItem('caixa_token');
+      document.getElementById('painel-caixa').style.display = 'none';
+      document.getElementById('tela-login').style.display = 'block';
+    }
+
+    async function sairCaixa() {
+      const token = sessionStorage.getItem('caixa_token');
+      if (token) {
+        await fetch('/api/caixa/logout', {
+          method: 'POST',
+          headers: { 'X-Caixa-Token': token }
+        }).catch(() => {});
+      }
+      voltarParaLogin();
+    }
+
+    async function carregarFechamento() {
+      const token = sessionStorage.getItem('caixa_token');
+      if (!token) {
+        voltarParaLogin();
+        return;
+      }
+
+      const resp = await fetch(`/api/caixa/fechamento?data=${inputData.value}`, {
+        headers: { 'X-Caixa-Token': token }
+      });
+
+      if (resp.status === 401) {
+        voltarParaLogin();
+        return;
+      }
+
+      if (!resp.ok) return;
+      const dados = await resp.json();
+
+      document.getElementById('qtd-fichas').textContent = dados.quantidadeFichas;
+      document.getElementById('total-vendido').textContent = Number(dados.totalVendido)
+        .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+      const tbody = document.getElementById('tabela-fichas');
+      tbody.innerHTML = dados.fichas.map(f => {
+        const hora = f.pagoEm ? new Date(f.pagoEm).toLocaleTimeString('pt-BR') : '-';
+        const curto = '#' + f.txid.slice(-8);
+        const valor = Number(f.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const classeStatus = f.status === 'ERRO_IMPRESSAO' ? 'badge erro' : 'badge';
+        return `<tr>
+          <td>${hora}</td>
+          <td><strong>${curto}</strong></td>
+          <td>${valor}</td>
+          <td><span class="${classeStatus}">${f.status}</span></td>
+          <td>
+            <button class="btn-reimprimir" onclick="reimprimirFicha('${f.txid}', this)">
+              Reimprimir
+            </button>
+          </td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function reimprimirFicha(txid, botao) {
+      const token = sessionStorage.getItem('caixa_token');
+      if (!token) {
+        voltarParaLogin();
+        return;
+      }
+
+      botao.disabled = true;
+      const textoOriginal = botao.textContent;
+      botao.textContent = 'Imprimindo...';
+
+      try {
+        const resp = await fetch(`/api/caixa/reimprimir/${txid}`, {
+          method: 'POST',
+          headers: { 'X-Caixa-Token': token }
+        });
+
+        if (resp.status === 401) {
+          voltarParaLogin();
+          return;
+        }
+
+        if (!resp.ok) {
+          const erro = await resp.json().catch(() => ({}));
+          alert(erro.erro || 'Não foi possível reimprimir a ficha.');
+          return;
+        }
+
+        await carregarFechamento();
+      } catch (e) {
+        alert('Erro de comunicação com o servidor.');
+      } finally {
+        botao.disabled = false;
+        botao.textContent = textoOriginal;
+      }
+    }
+
+    if (sessionStorage.getItem('caixa_token')) {
+      mostrarPainel();
+    }
+  </script>
+</body>
+</html>

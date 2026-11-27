@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: pixprint
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    url: jdbc:postgresql://localhost:5432/padaria_pix
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+impressora:
+  porta: /dev/usb/lp0
+  reimpressao-intervalo-ms: 15000
+
+pix:
+  gateway: ${PIX_GATEWAY:disabled}
+  webhook-secret: ${PIX_WEBHOOK_SECRET}
+
+caixa:
+  access-token: ${CAIXA_ACCESS_TOKEN}
+  usuario: ${CAIXA_USUARIO}
+  senha: ${CAIXA_SENHA}
