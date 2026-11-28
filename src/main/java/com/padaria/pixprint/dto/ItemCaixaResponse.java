@@ -1,7 +1,7 @@
 package com.padaria.pixprint.dto;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import com.padaria.pixprint.model.StatusPedido;
@@ -11,8 +11,8 @@ public record ItemCaixaResponse(
         String txid,
         BigDecimal valor,
         StatusPedido status,
-        LocalDateTime pagoEm,
-        LocalDateTime impressoEm
+        OffsetDateTime pagoEm,
+        OffsetDateTime impressoEm
 ) {
 
 }

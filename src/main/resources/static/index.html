@@ -4,8 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>Totem Vale Pão - Pix</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <title>Vale Pão - Pix Rápido</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body {
@@ -20,277 +19,94 @@
     .container {
       background: #ffffff;
       width: 100%;
-      max-width: 540px;
+      max-width: 520px;
       border-radius: 24px;
-      padding: 36px 28px;
+      padding: 40px 32px;
       box-shadow: 0 12px 32px rgba(44, 30, 22, 0.1);
       text-align: center;
     }
-    h1 { font-size: 2rem; margin-bottom: 8px; color: #5c3317; }
-    p.sub { color: #6e5a4f; margin-bottom: 28px; font-size: 1.05rem; }
+    h1 { font-size: 2rem; margin-bottom: 10px; color: #5c3317; }
+    p.sub { color: #6e5a4f; margin-bottom: 28px; font-size: 1.1rem; line-height: 1.5; }
 
-    .grid-valores {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-      margin-bottom: 20px;
+    .passos {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: left;
+      margin-bottom: 28px;
     }
-    .btn-valor {
+    .passo {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: #fef3c7;
+      padding: 16px 18px;
+      border-radius: 16px;
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: #5c3317;
+    }
+    .numero {
       background: #d97706;
       color: #fff;
-      border: none;
-      border-radius: 16px;
-      padding: 28px 16px;
-      font-size: 1.8rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: transform 0.1s, background 0.15s;
-    }
-    .btn-valor:hover { background: #b45309; }
-    .btn-valor:active { transform: scale(0.97); }
-
-    .outro-valor { display: flex; gap: 10px; margin-top: 12px; }
-    .outro-valor input {
-      flex: 1;
-      padding: 16px;
-      font-size: 1.2rem;
-      border: 2px solid #e2d9ce;
-      border-radius: 12px;
-      outline: none;
-    }
-    .outro-valor input:focus { border-color: #d97706; }
-    .btn-secundario {
-      background: #2c1e16;
-      color: #fff;
-      border: none;
-      border-radius: 12px;
-      padding: 0 22px;
-      font-size: 1.1rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .hidden { display: none !important; }
-
-    #qrcode {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
       display: flex;
+      align-items: center;
       justify-content: center;
-      margin: 20px auto;
-      padding: 16px;
-      background: #fff;
-      border: 2px dashed #d6ccc2;
-      border-radius: 16px;
-      width: fit-content;
+      font-weight: 800;
+      flex-shrink: 0;
     }
-    .valor-destaque { font-size: 2.2rem; font-weight: 800; color: #5c3317; margin: 8px 0; }
-    .status-badge {
-      display: inline-block;
-      background: #fef3c7;
-      color: #92400e;
-      padding: 8px 16px;
-      border-radius: 999px;
-      font-weight: 600;
-      margin-top: 8px;
-    }
-    .acoes-pix { display: flex; flex-direction: column; gap: 10px; margin-top: 24px; }
-    .btn-cancelar {
-      background: transparent;
-      color: #6e5a4f;
-      border: 2px solid #e2d9ce;
-      padding: 14px;
-      border-radius: 12px;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn-simular {
-      background: #e0f2fe;
-      color: #0369a1;
-      border: 1px dashed #0284c7;
-      padding: 12px;
-      border-radius: 12px;
-      font-size: 0.95rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .sucesso-box {
+    .aviso-impressora {
       background: #dcfce7;
       color: #166534;
-      padding: 32px 20px;
-      border-radius: 20px;
+      padding: 16px;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 1rem;
     }
-    .sucesso-box h2 { font-size: 1.8rem; margin-bottom: 10px; }
+    .rodape {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid #eee;
+    }
+    .link-caixa {
+      color: #8c7a6b;
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .link-caixa:hover { color: #5c3317; }
   </style>
 </head>
 <body>
-
   <div class="container">
-    <div id="tela-selecao">
-      <h1>Vale Pão Rápido</h1>
-      <p class="sub">Escolha o valor e pague no Pix sem pegar fila</p>
+    <h1>Vale Pão Rápido</h1>
+    <p class="sub">Pague direto no QR Code do balcão, sem pegar fila.</p>
 
-      <div class="grid-valores">
-        <button class="btn-valor" onclick="criarPedido(5)">R$ 5,00</button>
-        <button class="btn-valor" onclick="criarPedido(10)">R$ 10,00</button>
-        <button class="btn-valor" onclick="criarPedido(15)">R$ 15,00</button>
-        <button class="btn-valor" onclick="criarPedido(20)">R$ 20,00</button>
+    <div class="passos">
+      <div class="passo">
+        <span class="numero">1</span>
+        <span>Abra o app do seu banco e leia o QR Code da placa</span>
       </div>
-
-      <div class="outro-valor">
-        <input type="number" id="input-custom" step="0.50" min="0.50" placeholder="Outro valor (ex: 12.50)" />
-        <button class="btn-secundario" onclick="criarPedidoCustom()">Gerar Pix</button>
+      <div class="passo">
+        <span class="numero">2</span>
+        <span>Digite o valor desejado e confirme o Pix</span>
       </div>
-    </div>
-
-    <div id="tela-pix" class="hidden">
-      <h1>Escaneie o QR Code</h1>
-      <div class="valor-destaque" id="pix-valor">R$ 0,00</div>
-      <div id="qrcode"></div>
-      <div class="status-badge" id="status-texto">Aguardando pagamento...</div>
-      <p style="font-size: 0.85rem; color: #8c7a6b; margin-top: 10px;" id="pix-txid"></p>
-
-      <div class="acoes-pix">
-        <button id="btn-simular" class="btn-simular hidden" onclick="simularWebhook()">⚡ Simular Pagamento Pix (Imprimir Ficha)</button>
-        <button class="btn-cancelar" onclick="resetarTotem()">Cancelar e Voltar</button>
+      <div class="passo">
+        <span class="numero">3</span>
+        <span>Retire sua ficha impressa e entregue no balcão</span>
       </div>
     </div>
 
-    <div id="tela-sucesso" class="hidden">
-      <div class="sucesso-box">
-        <h2>Pagamento Confirmado!</h2>
-        <p style="font-size: 1.15rem; margin-bottom: 12px;">Retire sua ficha impressa abaixo e entregue no balcão.</p>
-        <p style="font-size: 0.9rem; opacity: 0.8;">Voltando à tela inicial em 5 segundos...</p>
-      </div>
+    <div class="aviso-impressora">
+      A impressão da ficha é automática assim que o Pix é confirmado.
+    </div>
+
+    <div class="rodape">
+      <a href="/caixa.html" class="link-caixa">Acesso Restrito ao Caixa</a>
     </div>
   </div>
-
-  <script>
-    let pedidoAtual = null;
-    let intervaloPolling = null;
-
-    fetch('/api/dev/status')
-      .then(resp => {
-        if (resp.ok) {
-          document.getElementById('btn-simular').classList.remove('hidden');
-        }
-      })
-      .catch(() => {});
-
-    function formatarMoeda(valor) {
-      return Number(valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-    }
-
-    function criarPedidoCustom() {
-      const val = parseFloat(document.getElementById('input-custom').value);
-      if (isNaN(val) || val < 0.5) {
-        alert('Informe um valor válido a partir de R$ 0,50.');
-        return;
-      }
-      criarPedido(val);
-    }
-
-    async function criarPedido(valor) {
-      try {
-        const resp = await fetch('/api/pedidos', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ valor })
-        });
-
-        if (!resp.ok) {
-          alert('Erro ao criar pedido: HTTP ' + resp.status);
-          return;
-        }
-
-        pedidoAtual = await resp.json();
-        exibirTelaPix(pedidoAtual);
-        iniciarVerificacaoStatus(pedidoAtual.txid);
-      } catch (err) {
-        alert('Erro de conexão com o servidor: ' + err.message);
-      }
-    }
-
-    function exibirTelaPix(pedido) {
-      document.getElementById('tela-selecao').classList.add('hidden');
-      document.getElementById('tela-sucesso').classList.add('hidden');
-      document.getElementById('tela-pix').classList.remove('hidden');
-
-      document.getElementById('pix-valor').textContent = formatarMoeda(pedido.valor);
-      document.getElementById('pix-txid').textContent = 'Código: ' + pedido.txid;
-      document.getElementById('status-texto').textContent = 'Aguardando pagamento...';
-
-      const codigoPix = pedido.qrCodeCopiaECola || pedido.qrCode || pedido.copiaECola;
-      const qrContainer = document.getElementById('qrcode');
-      qrContainer.innerHTML = '';
-
-      if (!codigoPix) {
-        qrContainer.innerHTML = '<p style="color:#991b1b;padding:12px;">API não retornou o código Pix.</p>';
-        return;
-      }
-
-      if (typeof QRCode !== 'undefined') {
-        new QRCode(qrContainer, { text: codigoPix, width: 220, height: 220 });
-      } else {
-        qrContainer.innerHTML = `<p style="word-break:break-all;font-size:0.8rem;max-width:240px;">${codigoPix}</p>`;
-      }
-    }
-
-    function iniciarVerificacaoStatus(txid) {
-      clearInterval(intervaloPolling);
-      let tentativas = 0;
-
-      intervaloPolling = setInterval(async () => {
-        tentativas++;
-        if (tentativas > 90) {
-          clearInterval(intervaloPolling);
-          resetarTotem();
-          return;
-        }
-
-        try {
-          const resp = await fetch(`/api/pedidos/${txid}`);
-          if (!resp.ok) return;
-
-          const dados = await resp.json();
-          if (dados.status === 'IMPRESSO' || dados.status === 'PAGO') {
-            clearInterval(intervaloPolling);
-            exibirSucesso();
-          } else if (dados.status === 'ERRO_IMPRESSAO') {
-            document.getElementById('status-texto').textContent = 'Pago! Verificando impressora...';
-          }
-        } catch (e) {
-          console.error('Erro no polling:', e);
-        }
-      }, 2000);
-    }
-
-    async function simularWebhook() {
-      if (!pedidoAtual) return;
-      try {
-        const resp = await fetch(`/api/dev/pagar/${pedidoAtual.txid}`, { method: 'POST' });
-        if (!resp.ok) {
-          const textoErro = await resp.text();
-          alert(`Falha na simulação (HTTP ${resp.status}): ${textoErro}`);
-        }
-      } catch (e) {
-        alert('Erro ao chamar /api/dev/pagar: ' + e.message);
-      }
-    }
-
-    function exibirSucesso() {
-      document.getElementById('tela-pix').classList.add('hidden');
-      document.getElementById('tela-sucesso').classList.remove('hidden');
-      setTimeout(resetarTotem, 5000);
-    }
-
-    function resetarTotem() {
-      clearInterval(intervaloPolling);
-      pedidoAtual = null;
-      document.getElementById('input-custom').value = '';
-      document.getElementById('tela-pix').classList.add('hidden');
-      document.getElementById('tela-sucesso').classList.add('hidden');
-      document.getElementById('tela-selecao').classList.remove('hidden');
-    }
-  </script>
 </body>
 </html>

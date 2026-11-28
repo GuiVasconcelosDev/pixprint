@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 @Component
@@ -40,7 +40,7 @@ public class ReimpressaoScheduler {
                 impressaoService.imprimirFichaPao(pedido);
 
                 pedido.setStatus(StatusPedido.IMPRESSO);
-                pedido.setImpressoEm(LocalDateTime.now());
+                pedido.setImpressoEm(OffsetDateTime.now());
                 repository.save(pedido);
 
                 log.info("Pedido {} reimpresso com sucesso!", pedido.getTxid());

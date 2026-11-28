@@ -2,7 +2,8 @@ package com.padaria.pixprint.service;
 
 import java.io.FileOutputStream;
 import java.io.OutputStream;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
@@ -23,9 +24,20 @@ public class ImpressaoService {
     @Value("${impressora.porta:/dev/usb/lp0}")
     private String portaImpressora;
 
+    @Value("${padaria.nome:PADARIA KI-PAO}")
+    private String nomePadaria;
+
+    @Value("${impressora.feed-corte:4}")
+    private int linhasAvancoCorte;
+
+    private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Sao_Paulo");
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
     public synchronized void imprimirFichaPao(Pedido pedido) {
+        imprimirFichaPao(pedido, false);
+    }
+
+    public synchronized void imprimirFichaPao(Pedido pedido, boolean segundaVia) {
         try (OutputStream outputStream = abrirOutputStream();
              EscPos escpos = new EscPos(outputStream)) {
 
@@ -51,24 +63,33 @@ public class ImpressaoService {
 
             String valorFormat = String.format(Locale.of("pt", "BR"), "R$ %.2f", pedido.getValor());
 
-            LocalDateTime dataPagamento = pedido.getPagoEm() != null ? pedido.getPagoEm() : LocalDateTime.now();
-            String dataHora = dataPagamento.format(FORMATTER);
+            OffsetDateTime dataUtc = pedido.getPagoEm() != null ? pedido.getPagoEm() : OffsetDateTime.now();
+            String dataHora = dataUtc.atZoneSameInstant(FUSO_PADARIA).format(FORMATTER);
 
-            String txid = pedido.getTxid();
-            String fichaCurta = (txid != null && txid.length() > 8)
-                ? txid.substring(txid.length() - 8)
-                : txid;
+            String referencia = (pedido.getEndToEndId() != null && !pedido.getEndToEndId().isBlank())
+                ? pedido.getEndToEndId()
+                : pedido.getTxid();
 
-            escpos.writeLF(titulo, "PADARIA KI-PAO")
-                .writeLF(centro, "------------------------------")
+            String fichaCurta = (referencia != null && referencia.length() > 8)
+                ? referencia.substring(referencia.length() - 8)
+                : referencia;
+
+            escpos.writeLF(titulo, nomePadaria.toUpperCase());
+
+            if (segundaVia) {
+                escpos.writeLF(negritoCentro, "*** 2a VIA (REIMPRESSAO) ***");
+            }
+
+            escpos.writeLF(centro, "------------------------------")
                 .writeLF(negritoCentro, "VALE PAO - PAGO VIA PIX")
                 .writeLF(valorDestaque, valorFormat)
                 .writeLF(negritoCentro, "Ficha: #" + fichaCurta)
                 .writeLF(centro, "Pago em: " + dataHora)
-                .writeLF(centro, "TxID: " + txid)
+                .writeLF(centro, "ID: " + referencia)
                 .writeLF(centro, "------------------------------")
                 .writeLF(negritoCentro, "ENTREGUE NO BALCAO");
 
+            escpos.feed(linhasAvancoCorte);
             escpos.write(0x1D).write(0x56).write(0x42).write(0x01);
 
         } catch (Exception e) {

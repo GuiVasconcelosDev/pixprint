@@ -1,6 +1,6 @@
 package com.padaria.pixprint.controller;
 
-
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,10 +17,11 @@ import com.padaria.pixprint.service.PedidoService;
 
 import jakarta.validation.Valid;
 
+@Profile("dev")
 @RestController
 @RequestMapping("/api/pedidos")
 public class PedidoController {
-    
+
     private final PedidoRepository pedidoRepository;
     private final PedidoService pedidoService;
 
@@ -31,10 +32,9 @@ public class PedidoController {
 
     @PostMapping
     public ResponseEntity<PedidoResponse> criar(@RequestBody @Valid CriarPedidoRequest request) {
-    PedidoResponse response = pedidoService.criarPedido(request.valor());
-    return ResponseEntity.status(HttpStatus.CREATED).body(response);
-}
-    
+        PedidoResponse response = pedidoService.criarPedido(request.valor());
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
 
     @GetMapping("/{txid}")
     public ResponseEntity<PedidoResponse> buscarPorTxid(@PathVariable String txid) {

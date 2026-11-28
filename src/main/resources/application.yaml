@@ -10,16 +10,19 @@ spring:
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: false
     open-in-view: false
     properties:
       hibernate:
         format_sql: true
+  flayway:
+    enabled: true
 
 impressora:
-  porta: /dev/usb/lp0
+  porta: ${IMPRESSORA_PORTA:/dev/usb/lp0}
   reimpressao-intervalo-ms: 15000
+  feed-corte: ${IMPRESSORA_FEED_CORTE:4}
 
 pix:
   gateway: ${PIX_GATEWAY:disabled}
@@ -29,3 +32,6 @@ caixa:
   access-token: ${CAIXA_ACCESS_TOKEN}
   usuario: ${CAIXA_USUARIO}
   senha: ${CAIXA_SENHA}
+
+padaria:
+  nome: ${PADARIA_NOME:PADARIA KI-PAO}

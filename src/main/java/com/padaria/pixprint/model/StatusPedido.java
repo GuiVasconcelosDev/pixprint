@@ -4,5 +4,6 @@ public enum StatusPedido {
     PENDENTE,
     PAGO,
     IMPRESSO,
-    ERRO_IMPRESSAO
+    ERRO_IMPRESSAO,
+    RETIRADA
 }

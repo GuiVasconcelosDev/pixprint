@@ -1,8 +1,16 @@
 package com.padaria.pixprint.dto;
 
-import jakarta.validation.constraints.NotBlank;
+import java.time.OffsetDateTime;
+import java.util.List;
 
-public record PixWebHookPayload(
-    @NotBlank String txid,
-    @NotBlank String endToEndId
-) {}
+
+public record PixWebHookPayload(List<PixItem> pix) {
+
+    public record PixItem(
+        String endToEndId,
+        String txid,
+        String valor,
+        OffsetDateTime horario,
+        String infoPagador
+    ) {}
+}

@@ -1,11 +1,11 @@
 package com.padaria.pixprint.controller;
 
-import com.padaria.pixprint.dto.FechamentoCaixaResponse;
-import com.padaria.pixprint.dto.ItemCaixaResponse;
-import com.padaria.pixprint.model.Pedido;
-import com.padaria.pixprint.model.StatusPedido;
-import com.padaria.pixprint.repository.PedidoRepository;
-import com.padaria.pixprint.service.ImpressaoService;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
 
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -13,46 +13,87 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.util.List;
-import java.util.Map;
+import com.padaria.pixprint.dto.FechamentoCaixaResponse;
+import com.padaria.pixprint.dto.ItemCaixaResponse;
+import com.padaria.pixprint.model.Pedido;
+import com.padaria.pixprint.model.StatusPedido;
+import com.padaria.pixprint.repository.PedidoRepository;
+import com.padaria.pixprint.service.ImpressaoService;
 
 @RestController
 @RequestMapping("/api/caixa")
 public class CaixaController {
 
+    private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Sao_Paulo");
+
     private final PedidoRepository repository;
     private final ImpressaoService impressaoService;
+    private final CaixaAuthController authController;
 
-    public CaixaController(PedidoRepository repository, ImpressaoService impressaoService) {
+    public CaixaController(
+            PedidoRepository repository,
+            ImpressaoService impressaoService,
+            CaixaAuthController authController) {
         this.repository = repository;
         this.impressaoService = impressaoService;
+        this.authController = authController;
     }
 
     @PostMapping("/reimprimir/{txid}")
-    public ResponseEntity<?> reimprimirFicha(@PathVariable String txid) {
+    public ResponseEntity<?> reimprimirFicha(
+            @PathVariable String txid,
+            @RequestHeader("X-Caixa-Token") String token) {
+
         Pedido pedido = repository.findByTxid(txid)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado."));
 
-                if (pedido.getStatus() == StatusPedido.PENDENTE) {
-                        return ResponseEntity.badRequest()
-                                .body(Map.of("erro","Não é possivel imprimir uma ficha ainda não paga."));
-                }
+        if (pedido.getStatus() == StatusPedido.PENDENTE) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("erro", "Não é possível imprimir uma ficha ainda não paga."));
+        }
 
-                try {
-                        impressaoService.imprimirFichaPao(pedido);
-                        pedido.setStatus(StatusPedido.IMPRESSO);
-                        repository.save(pedido);
-                        return ResponseEntity.ok(Map.of("mensagem", "Ficha reimpressa com sucesso."));
-                } catch (Exception e) {
-                        pedido.setStatus(StatusPedido.ERRO_IMPRESSAO);
-                        repository.save(pedido);
-                        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                                .body(Map.of("erro", "Falha física na impressora: " + e.getMessage()));
-                }
+        if (pedido.getStatus() == StatusPedido.RETIRADA) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Esta ficha já foi retirada no balcão e não pode ser reimpressa."));
+        }
+
+        String operador = authController.getUsuarioDaSessao(token);
+
+        try {
+            impressaoService.imprimirFichaPao(pedido, true);
+            pedido.setStatus(StatusPedido.IMPRESSO);
+            pedido.setReimpressoEm(OffsetDateTime.now());
+            pedido.setReimpressoPor(operador != null ? operador : "desconhecido");
+            repository.save(pedido);
+            return ResponseEntity.ok(Map.of("mensagem", "2ª via reimpressa com sucesso."));
+        } catch (Exception e) {
+            pedido.setStatus(StatusPedido.ERRO_IMPRESSAO);
+            repository.save(pedido);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("erro", "Falha física na impressora: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/retirar/{txid}")
+    public ResponseEntity<?> marcarRetirada(@PathVariable String txid) {
+        Pedido pedido = repository.findByTxid(txid)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado."));
+
+        if (pedido.getStatus() == StatusPedido.PENDENTE) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("erro", "Não é possível dar baixa em pedido não pago."));
+        }
+
+        if (pedido.getStatus() == StatusPedido.RETIRADA) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Ficha já baixada anteriormente."));
+        }
+
+        pedido.setStatus(StatusPedido.RETIRADA);
+        pedido.setRetiradoEm(OffsetDateTime.now());
+        repository.save(pedido);
+
+        return ResponseEntity.ok(Map.of("mensagem", "Retirada confirmada."));
     }
 
     @GetMapping("/fechamento")
@@ -60,14 +101,15 @@ public class CaixaController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data) {
 
-        LocalDate diaConsulta = (data != null) ? data : LocalDate.now();
-        LocalDateTime inicioDia = diaConsulta.atStartOfDay();
-        LocalDateTime fimDia = diaConsulta.atTime(LocalTime.MAX);
+        LocalDate diaConsulta = (data != null) ? data : LocalDate.now(FUSO_PADARIA);
+        OffsetDateTime inicioDia = diaConsulta.atStartOfDay(FUSO_PADARIA).toOffsetDateTime();
+        OffsetDateTime fimDia = diaConsulta.plusDays(1).atStartOfDay(FUSO_PADARIA).toOffsetDateTime().minusNanos(1);
 
         List<StatusPedido> statuses = List.of(
                 StatusPedido.PAGO,
                 StatusPedido.IMPRESSO,
-                StatusPedido.ERRO_IMPRESSAO
+                StatusPedido.ERRO_IMPRESSAO,
+                StatusPedido.RETIRADA
         );
 
         List<Pedido> pedidosPagos = repository.findByStatusInAndPagoEmBetweenOrderByPagoEmDesc(

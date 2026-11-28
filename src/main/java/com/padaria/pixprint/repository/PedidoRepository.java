@@ -1,6 +1,6 @@
 package com.padaria.pixprint.repository;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,8 +20,8 @@ public interface PedidoRepository extends JpaRepository<Pedido, UUID> {
 
     List<Pedido> findByStatusInAndPagoEmBetweenOrderByPagoEmDesc(
         List<StatusPedido> statuses,
-        LocalDateTime inicio,
-        LocalDateTime fim
+        OffsetDateTime inicio,
+        OffsetDateTime fim
     );
 
 }
