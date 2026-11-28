@@ -30,7 +30,7 @@ public class ImpressaoService {
     @Value("${impressora.feed-corte:4}")
     private int linhasAvancoCorte;
 
-    private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Sao_Paulo");
+    private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Fortaleza");
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
     public synchronized void imprimirFichaPao(Pedido pedido) {
@@ -66,13 +66,9 @@ public class ImpressaoService {
             OffsetDateTime dataUtc = pedido.getPagoEm() != null ? pedido.getPagoEm() : OffsetDateTime.now();
             String dataHora = dataUtc.atZoneSameInstant(FUSO_PADARIA).format(FORMATTER);
 
-            String referencia = (pedido.getEndToEndId() != null && !pedido.getEndToEndId().isBlank())
-                ? pedido.getEndToEndId()
-                : pedido.getTxid();
+           String referencia = pedido.getReferencia();
 
-            String fichaCurta = (referencia != null && referencia.length() > 8)
-                ? referencia.substring(referencia.length() - 8)
-                : referencia;
+           String fichaCurta = pedido.getCodigoFicha();
 
             escpos.writeLF(titulo, nomePadaria.toUpperCase());
 

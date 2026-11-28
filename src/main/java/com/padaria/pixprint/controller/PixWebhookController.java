@@ -2,6 +2,7 @@ package com.padaria.pixprint.controller;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,20 +25,28 @@ public class PixWebhookController {
         this.pedidoService = pedidoService;
     }
 
-    @PostMapping({"/pix", "/pix/pix"})
+    @PostMapping({"/pix", "/{segredo}/pix"})
     public ResponseEntity<Void> receberPix(@RequestBody PixWebHookPayload payload) {
         if (payload == null || payload.pix() == null) {
             return ResponseEntity.ok().build();
         }
 
+        boolean falhaTemporaria = false;
+
         for (PixWebHookPayload.PixItem item : payload.pix()) {
             try {
                 pedidoService.processarPixRecebido(item);
+            } catch (DataIntegrityViolationException e) {
+                log.info("Pix duplicado ignorado: endToEndId={}", item.endToEndId());
+            } catch (IllegalArgumentException e) {
+                log.warn("Pix ignorado por dados inválidos: endToEndId={} motivo={}", item.endToEndId(), e.getMessage());
             } catch (Exception e) {
-                log.error("Falha ao proceesar Pix endToENdId={}: {}", item.endToEndId(), e.getMessage(), e);
+                log.error("Falha ao processar Pix endTOENdId={}: {}", item.endToEndId(), e.getMessage(), e);
+                falhaTemporaria = true;
             }
         }
 
-        return ResponseEntity.ok().build();
+        return falhaTemporaria ? ResponseEntity.status(500).build() : ResponseEntity.ok().build();
     }
+
 }

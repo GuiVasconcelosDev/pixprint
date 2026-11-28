@@ -24,7 +24,7 @@ import com.padaria.pixprint.service.ImpressaoService;
 @RequestMapping("/api/caixa")
 public class CaixaController {
 
-    private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Sao_Paulo");
+    private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Fortaleza");
 
     private final PedidoRepository repository;
     private final ImpressaoService impressaoService;
@@ -124,6 +124,7 @@ public class CaixaController {
                 .map(p -> new ItemCaixaResponse(
                         p.getId(),
                         p.getTxid(),
+                        p.getCodigoFicha(),
                         p.getValor(),
                         p.getStatus(),
                         p.getPagoEm(),

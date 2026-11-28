@@ -19,16 +19,16 @@ import com.padaria.pixprint.repository.PedidoRepository;
 @Service
 public class PedidoService {
 
-    private static final Logger log = LoggerFactory.getLogger(PedidoService.class);
+   private static final Logger log = LoggerFactory.getLogger(PedidoService.class);
 
-    private final PedidoRepository pedidoRepository;
-    private final ImpressaoService impressaoService;
-    private final PixGatewayService pixGatewayService;
+   private final PedidoRepository pedidoRepository;
+   private final ImpressaoService impressaoService;
+   private final PixGatewayService pixGatewayService;
 
-    public PedidoService(
-            PedidoRepository pedidoRepository,
-            ImpressaoService impressaoService,
-            @Autowired(required = false) PixGatewayService pixGatewayService) {
+   public PedidoService(
+    PedidoRepository pedidoRepository,
+    ImpressaoService impressaoService,
+    @Autowired(required = false) PixGatewayService pixGatewayService) {
         this.pedidoRepository = pedidoRepository;
         this.impressaoService = impressaoService;
         this.pixGatewayService = pixGatewayService;
@@ -36,7 +36,7 @@ public class PedidoService {
 
     public PedidoResponse criarPedido(BigDecimal valor) {
         if (pixGatewayService == null) {
-            throw new IllegalStateException("Geração dinâmica de Pix desativada. Utilize o QR Code fixo do balcão.");
+            throw new IllegalStateException("Geração dinâminca de Pix desativada. Utilize o QR Code fixo do balcão.");
         }
 
         CobrancaPixDto cobranca = pixGatewayService.gerarCobranca(valor);
@@ -50,30 +50,44 @@ public class PedidoService {
         Pedido salvo = pedidoRepository.save(pedido);
 
         return new PedidoResponse(
-                salvo.getId(),
-                salvo.getValor(),
-                salvo.getTxid(),
-                cobranca.qrCodeCopiaECola(),
-                salvo.getStatus()
+            salvo.getId(),
+            salvo.getValor(),
+            salvo.getTxid(),
+            cobranca.qrCodeCopiaECola(),
+            salvo.getStatus()
         );
     }
 
     @Transactional
-    public void processarPixRecebido(PixWebHookPayload.PixItem item) {
-        if (item.endToEndId() != null && pedidoRepository.existsByEndToEndId(item.endToEndId())) {
-            log.info("Pix já processado anteriormente (idempotência): {}", item.endToEndId());
+    public void processarPixRecebido(PixWebHookPayload.PixItem item) throws IllegalAccessException {
+        if (item == null || item.endToEndId() == null || item.endToEndId().isBlank()) {
+            throw  new IllegalArgumentException("Pix sem endToEndId");
+        }
+        if (item.valor() == null || item.valor().isBlank()) {
+            throw new IllegalArgumentException("Pix sem valor");
+        }
+        BigDecimal valor = new BigDecimal(item.valor());
+        if (valor.signum() <= 0) {
+            throw new IllegalAccessException("Pix com inválido: " + item.valor());
+        }
+
+        if (pedidoRepository.existsByEndToEndId(item.endToEndId())) {
+            log.info("Pix já procesado anteriomente (idempotência): {}", item.endToEndId());
             return;
         }
 
-        Pedido pedido = (item.txid() != null && !item.txid().isBlank())
-                ? pedidoRepository.findByTxid(item.txid()).orElseGet(Pedido::new)
-                : new Pedido();
+        boolean temTxid = item.txid() != null && !item.txid().isBlank();
+        Pedido pedido = temTxid ? pedidoRepository.findByTxid(item.txid()).orElseGet(Pedido::new) : new Pedido();
+
+        if (pedido.getId() != null && pedido.getStatus() != StatusPedido.PENDENTE) {
+            log.warn("Pix {} para txid {} que já está {}; ignorado.",
+                item.endToEndId(), item.txid(), pedido.getEndToEndId());
+            return;
+        }
 
         if (pedido.getId() == null) {
-            pedido.setTxid(item.txid() != null && !item.txid().isBlank()
-                    ? item.txid()
-                    : item.endToEndId());
-            pedido.setValor(new BigDecimal(item.valor()));
+            pedido.setTxid(temTxid ? item.txid() : item.endToEndId());
+            pedido.setValor(valor);
             pedido.setCriadoEm(OffsetDateTime.now());
         }
 
@@ -85,9 +99,10 @@ public class PedidoService {
         try {
             impressaoService.imprimirFichaPao(pedido, false);
             pedido.setStatus(StatusPedido.IMPRESSO);
+            pedido.setImpressoEm(OffsetDateTime.now());
         } catch (Exception e) {
             pedido.setStatus(StatusPedido.ERRO_IMPRESSAO);
-            log.error("Pix pago, mas falhou ao imprimir ficha {}: {}", pedido.getTxid(), e.getMessage());
+            log.error("Pix pago, mas falhou ao imprimir a ficha {}: {}", pedido.getCodigoFicha(), e.getMessage());
         }
 
         pedidoRepository.save(pedido);

@@ -9,6 +9,7 @@ import com.padaria.pixprint.model.StatusPedido;
 public record ItemCaixaResponse(
         UUID id,
         String txid,
+        String codigoFicha,
         BigDecimal valor,
         StatusPedido status,
         OffsetDateTime pagoEm,

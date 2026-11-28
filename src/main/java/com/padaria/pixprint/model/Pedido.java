@@ -41,6 +41,16 @@ public class Pedido {
     private OffsetDateTime reimpressoEm;
     private String reimpressoPor;
 
+    public String getReferencia() {
+        return (endToEndId != null && !endToEndId.isBlank()) ? endToEndId : txid;
+    }
+
+    public String getCodigoFicha() {
+        String ref = getReferencia();
+        if(ref == null) return "";
+        return  ref.length() > 8 ? ref.substring(ref.length() - 8) : ref;
+    }
+
     public UUID getId() {
         return id;
     }
