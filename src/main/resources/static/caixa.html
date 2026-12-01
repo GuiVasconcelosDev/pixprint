@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>Fechamento de Caixa - Vale Pão</title>
+  <title>Caixa - Vale Pão</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #f4f1ea; color: #2c1e16; padding: 24px; min-height: 100vh; }
@@ -80,6 +80,10 @@
     .btn-retirar { background: #16a34a; }
     .btn-retirar:hover { background: #15803d; }
     .btn-acao:disabled { opacity: 0.5; cursor: not-allowed; }
+    .link-painel { background: #d97706; color: #fff; padding: 10px 18px; border-radius: 10px; font-weight: 600; text-decoration: none; }
+    .venda-dinheiro { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; padding: 14px; background: #fef3c7; border-radius: 12px; }
+    .venda-dinheiro input { padding: 10px 14px; border: 2px solid #e2d9ce; border-radius: 10px; font-size: 1rem; width: 220px; }
+    .badge.dinheiro { background: #fef3c7; color: #92400e; }
   </style>
 </head>
 <body>
@@ -97,10 +101,11 @@
 
   <div id="painel-caixa" class="container" style="display: none;">
     <div class="topo">
-      <h1>Fechamento de Caixa Pix</h1>
+      <h1>Caixa</h1>
       <div class="filtro">
         <input type="date" id="data-filtro" />
         <button onclick="carregarFechamento()">Consultar</button>
+        <a class="link-painel" href="painel.html">Painel</a>
         <button class="btn-sair" onclick="sairCaixa()">Sair</button>
       </div>
     </div>
@@ -111,16 +116,24 @@
         <strong id="qtd-fichas">0</strong>
       </div>
       <div class="card verde">
-        <span>Total Recebido (Pix)</span>
+        <span>Total do Dia (Pix + Dinheiro)</span>
         <strong id="total-vendido">R$ 0,00</strong>
       </div>
     </div>
-          <input type="search" id="busca-ficha" placeholder="Buscar ficha (código com 8 caracteres)" oninput="filtrarFichas()" style="margin-bottom:12px;padding:8px;width:100%;max-width:320px;" />
+
+    <div class="venda-dinheiro">
+      <input type="number" id="valor-dinheiro" step="0.01" min="0.01" placeholder="Venda em dinheiro (R$)" />
+      <button onclick="registrarDinheiro(this)">Gerar ficha</button>
+    </div>
+
+    <input type="search" id="busca-ficha" placeholder="Buscar ficha (código com 8 caracteres)" oninput="filtrarFichas()" style="margin-bottom:12px;padding:8px;width:100%;max-width:320px;" />
+
     <table>
       <thead>
         <tr>
           <th>Hora Pagamento</th>
           <th>Ficha ID</th>
+          <th>Forma</th>
           <th>Valor</th>
           <th>Status</th>
           <th>Ações</th>
@@ -215,7 +228,7 @@
       const tbody = document.getElementById('tabela-fichas');
       tbody.innerHTML = dados.fichas.map(f => {
         const hora = f.pagoEm ? new Date(f.pagoEm).toLocaleTimeString('pt-BR') : '-';
-        const curto = '#' + f.txid.slice(-8);
+        const curto = '#' + f.codigoFicha;
         const valor = Number(f.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
         let classeStatus = 'badge';
@@ -232,11 +245,50 @@
         return `<tr>
           <td>${hora}</td>
           <td><strong>${curto}</strong></td>
+          <td><span class="badge ${f.formaPagamento === 'DINHEIRO' ? 'dinheiro' : ''}">${f.formaPagamento === 'DINHEIRO' ? 'Dinheiro' : 'Pix'}</span></td>
           <td>${valor}</td>
           <td><span class="${classeStatus}">${f.status}</span></td>
           <td>${acoesHtml}</td>
         </tr>`;
       }).join('');
+      filtrarFichas();
+    }
+
+    async function registrarDinheiro(botao) {
+      const token = sessionStorage.getItem('caixa_token');
+      if (!token) { voltarParaLogin(); return; }
+
+      const campo = document.getElementById('valor-dinheiro');
+      const valor = Number(campo.value);
+      if (!(valor > 0)) { alert('Informe um valor maior que zero.'); return; }
+
+      botao.disabled = true;
+      try {
+        const resp = await fetch('/api/caixa/dinheiro', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Caixa-Token': token },
+          body: JSON.stringify({ valor })
+        });
+        if (resp.status === 401) { voltarParaLogin(); return; }
+        if (!resp.ok) {
+          const erro = await resp.json().catch(() => ({}));
+          alert(erro.erro || 'Não foi possível registrar a venda.');
+          return;
+        }
+        campo.value = '';
+        await carregarFechamento();
+      } catch (e) {
+        alert('Erro de comunicação com o servidor.');
+      } finally {
+        botao.disabled = false;
+      }
+    }
+
+    function filtrarFichas() {
+      const termo = document.getElementById('busca-ficha').value.trim().replace('#', '').toLowerCase();
+      document.querySelectorAll('#tabela-fichas tr').forEach(tr => {
+        tr.style.display = tr.textContent.toLowerCase().includes(termo) ? '' : 'none';
+      });
     }
 
     async function executarAcao(url, botao, labelOriginal) {

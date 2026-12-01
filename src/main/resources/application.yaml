@@ -20,7 +20,7 @@ spring:
 impressora:
   porta: ${IMPRESSORA_PORTA:/dev/usb/lp0}
   reimpressao-intervalo-ms: 15000
-  feed-corte: ${IMPRESSORA_FEED_CORTE:4}
+  feed-corte: ${IMPRESSORA_FEED_CORTE:1}
 
 pix:
   gateway: ${PIX_GATEWAY:disabled}

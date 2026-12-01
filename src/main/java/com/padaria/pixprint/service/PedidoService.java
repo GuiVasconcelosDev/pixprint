@@ -1,7 +1,9 @@
 package com.padaria.pixprint.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.padaria.pixprint.dto.CobrancaPixDto;
 import com.padaria.pixprint.dto.PedidoResponse;
 import com.padaria.pixprint.dto.PixWebHookPayload;
+import com.padaria.pixprint.model.FormaPagamento;
 import com.padaria.pixprint.model.Pedido;
 import com.padaria.pixprint.model.StatusPedido;
 import com.padaria.pixprint.repository.PedidoRepository;
@@ -106,5 +109,31 @@ public class PedidoService {
         }
 
         pedidoRepository.save(pedido);
+    }
+
+    public Pedido registrarVendaDinheiro(BigDecimal valor) {
+        if (valor == null || valor.signum() <= 0) {
+            throw new IllegalArgumentException("Informe um valor maior que zero.");
+        }
+
+        OffsetDateTime agora = OffsetDateTime.now();
+        Pedido pedido = new Pedido();
+        pedido.setFormaPagamento(FormaPagamento.DINHEIRO);
+        pedido.setValor(valor.setScale(2, RoundingMode.HALF_UP));
+        pedido.setTxid("DIN" + UUID.randomUUID().toString().replace("-", ""));
+        pedido.setCriadoEm(agora);
+        pedido.setStatus(StatusPedido.PAGO);
+        pedido = pedidoRepository.save(pedido);
+
+        try {
+            impressaoService.imprimirFichaPao(pedido, false);
+            pedido.setStatus(StatusPedido.IMPRESSO);
+            pedido.setImpressoEm(OffsetDateTime.now());
+        } catch (Exception e) {
+            pedido.setStatus(StatusPedido.ERRO_IMPRESSAO);
+            log.error("Venda em dinheiro registrada, mas falhou ao imprimir ficha {}: ", pedido.getCodigoFicha(), e.getMessage());
+        }
+
+        return pedidoRepository.save(pedido);
     }
 }

@@ -15,10 +15,15 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.padaria.pixprint.dto.FechamentoCaixaResponse;
 import com.padaria.pixprint.dto.ItemCaixaResponse;
+import com.padaria.pixprint.dto.PainelResponse;
+import com.padaria.pixprint.dto.VendaDinheiroRequest;
 import com.padaria.pixprint.model.Pedido;
 import com.padaria.pixprint.model.StatusPedido;
 import com.padaria.pixprint.repository.PedidoRepository;
 import com.padaria.pixprint.service.ImpressaoService;
+import com.padaria.pixprint.service.PainelService;
+import com.padaria.pixprint.service.PedidoService;
+
 
 @RestController
 @RequestMapping("/api/caixa")
@@ -27,16 +32,22 @@ public class CaixaController {
     private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Fortaleza");
 
     private final PedidoRepository repository;
+    private final PedidoService pedidoService;
+    private final PainelService painelService;
     private final ImpressaoService impressaoService;
     private final CaixaAuthController authController;
 
     public CaixaController(
             PedidoRepository repository,
             ImpressaoService impressaoService,
-            CaixaAuthController authController) {
+            CaixaAuthController authController,
+            PedidoService pedidoService,
+            PainelService painelService) {
         this.repository = repository;
         this.impressaoService = impressaoService;
         this.authController = authController;
+        this.pedidoService = pedidoService;
+        this.painelService = painelService;
     }
 
     @PostMapping("/reimprimir/{txid}")
@@ -125,6 +136,7 @@ public class CaixaController {
                         p.getId(),
                         p.getTxid(),
                         p.getCodigoFicha(),
+                        p.getFormaPagamento(),
                         p.getValor(),
                         p.getStatus(),
                         p.getPagoEm(),
@@ -139,4 +151,24 @@ public class CaixaController {
                 itens
         ));
     }
+
+    @PostMapping("/dinheiro")
+    public ResponseEntity<?> registarVendaDinheiro(@RequestBody VendaDinheiroRequest request) {
+        try {
+                Pedido pedido = pedidoService.registrarVendaDinheiro(request == null ? null : request.valor());
+                return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+                        "codigoFicha", pedido.getCodigoFicha(),
+                        "status", pedido.getStatus().name()));
+        } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().body(Map.of("erro", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/painel")
+    public ResponseEntity<PainelResponse> painel(
+        @RequestParam(required = false)
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data) {
+                LocalDate dia = (data != null) ? data : LocalDate.now(FUSO_PADARIA);
+                return ResponseEntity.ok(painelService.gerar(dia));
+        }
 }

@@ -34,6 +34,10 @@ public class Pedido {
     @Column(nullable = false)
     private StatusPedido status = StatusPedido.PENDENTE;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private FormaPagamento formaPagamento = FormaPagamento.PIX;
+
     private OffsetDateTime criadoEm = OffsetDateTime.now();
     private OffsetDateTime pagoEm;
     private OffsetDateTime impressoEm;
@@ -134,4 +138,12 @@ public class Pedido {
     public void setReimpressoPor(String reimpressoPor) {
         this.reimpressoPor = reimpressoPor;
     }
+
+	public FormaPagamento getFormaPagamento() {
+		return formaPagamento;
+	}
+
+	public void setFormaPagamento(FormaPagamento formaPagamento) {
+		this.formaPagamento = formaPagamento;
+	}
 }

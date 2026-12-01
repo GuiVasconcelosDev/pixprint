@@ -16,6 +16,7 @@ import com.github.anastaciocintra.escpos.EscPos;
 import com.github.anastaciocintra.escpos.EscPosConst;
 import com.github.anastaciocintra.escpos.Style;
 import com.github.anastaciocintra.output.PrinterOutputStream;
+import com.padaria.pixprint.model.FormaPagamento;
 import com.padaria.pixprint.model.Pedido;
 
 @Service
@@ -27,7 +28,7 @@ public class ImpressaoService {
     @Value("${padaria.nome:PADARIA KI-PAO}")
     private String nomePadaria;
 
-    @Value("${impressora.feed-corte:4}")
+    @Value("${impressora.feed-corte:1}")
     private int linhasAvancoCorte;
 
     private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Fortaleza");
@@ -64,11 +65,16 @@ public class ImpressaoService {
             String valorFormat = String.format(Locale.of("pt", "BR"), "R$ %.2f", pedido.getValor());
 
             OffsetDateTime dataUtc = pedido.getPagoEm() != null ? pedido.getPagoEm() : OffsetDateTime.now();
+
             String dataHora = dataUtc.atZoneSameInstant(FUSO_PADARIA).format(FORMATTER);
 
-           String referencia = pedido.getReferencia();
+            String tipoPagamento = pedido.getFormaPagamento() == FormaPagamento.DINHEIRO
+                ? "VALE PAO - PAGO EM DINHEIRO"
+                : "VALE PAO - PAGO VIA PIX";
 
-           String fichaCurta = pedido.getCodigoFicha();
+            String referencia = pedido.getReferencia();
+
+            String fichaCurta = pedido.getCodigoFicha();
 
             escpos.writeLF(titulo, nomePadaria.toUpperCase());
 
@@ -77,7 +83,7 @@ public class ImpressaoService {
             }
 
             escpos.writeLF(centro, "------------------------------")
-                .writeLF(negritoCentro, "VALE PAO - PAGO VIA PIX")
+                .writeLF(negritoCentro, tipoPagamento)
                 .writeLF(valorDestaque, valorFormat)
                 .writeLF(negritoCentro, "Ficha: #" + fichaCurta)
                 .writeLF(centro, "Pago em: " + dataHora)
