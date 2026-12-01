@@ -1,0 +1,98 @@
+package com.padaria.pixprint.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import com.padaria.pixprint.dto.PixWebHookPayload.PixItem;
+import com.padaria.pixprint.model.FormaPagamento;
+import com.padaria.pixprint.model.Pedido;
+import com.padaria.pixprint.model.StatusPedido;
+import com.padaria.pixprint.repository.PedidoRepository;
+
+class PedidoServiceTest {
+
+    private final PedidoRepository repo = mock(PedidoRepository.class);
+    private final ImpressaoService impressao = mock(ImpressaoService.class);
+    private final PedidoService service = new PedidoService(repo, impressao, null);
+
+    private PixItem item(String e2e, String txid, String valor) {
+        return new PixItem(e2e, txid, valor, OffsetDateTime.parse("2026-11-28T10:00:00Z"), "teste");
+    }
+
+    private Pedido ultimoSalvo() {
+        ArgumentCaptor<Pedido> c = ArgumentCaptor.forClass(Pedido.class);
+        verify(repo, atLeastOnce()).save(c.capture());
+        return c.getValue();
+    }
+
+    @Test
+    void qrFixoSemTxidCriaPedidoEImprime() throws IllegalAccessException {
+        when(repo.save(any(Pedido.class))).thenAnswer(i -> i.getArgument(0));
+
+        service.processarPixRecebido(item("E0001ABCDEFGH", null, "18.50"));
+
+        verify(impressao).imprimirFichaPao(any(Pedido.class), eq(false));
+        Pedido p = ultimoSalvo();
+        assertEquals(StatusPedido.IMPRESSO, p.getStatus());
+        assertNotNull(p.getImpressoEm());
+        assertNotNull(p.getPagoEm());
+        assertEquals("ABCDEFGH", p.getCodigoFicha());
+    }
+
+    @Test
+    void pixDuplicadoNaoImprimeDeNovo() throws IllegalAccessException {
+        when(repo.existsByEndToEndId("E1")).thenReturn(true);
+
+        service.processarPixRecebido(item("E1", null, "10.00"));
+
+        verify(impressao, never()).imprimirFichaPao(any(Pedido.class), anyBoolean());
+        verify(repo, never()).save(any(Pedido.class));
+    }
+
+    @Test
+    void falhaDeImpressaoMantemPagamentoComoErroDeImpressao() throws IllegalAccessException {
+        when(repo.save(any(Pedido.class))).thenAnswer(i -> i.getArgument(0));
+        doThrow(new RuntimeException("sem papel")).when(impressao).imprimirFichaPao(any(Pedido.class), eq(false));
+
+        service.processarPixRecebido(item("E2", null, "5.00"));
+
+        assertEquals(StatusPedido.ERRO_IMPRESSAO, ultimoSalvo().getStatus());
+    }
+
+    @Test
+    void dadosInvalidosLancamIllegalArgument() {
+        assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item(null, null, "5.00")));
+        assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E3", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E4", null, "abc")));
+        assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E5", null, "0")));
+    }
+
+    @Test
+    void vendaEmDinheiroGeraFichaEImprime() {
+        when(repo.save(any(Pedido.class))).thenAnswer(i -> i.getArgument(0));
+
+        Pedido p = service.registrarVendaDinheiro(new BigDecimal("12.5"));
+
+        verify(impressao).imprimirFichaPao(any(Pedido.class), eq(false));
+        assertEquals(FormaPagamento.DINHEIRO, p.getFormaPagamento());
+        assertEquals(StatusPedido.IMPRESSO, p.getStatus());
+        assertEquals("12.50", p.getValor().toPlainString());
+        assertTrue(p.getTxid().startsWith("DIN"));
+        assertNotNull(p.getPagoEm());
+        assertNotNull(p.getImpressoEm());
+    }
+
+    @Test
+    void vendaEmDinheiroComValorInvalidoLancaErro() {
+        assertThrows(IllegalArgumentException.class, () -> service.registrarVendaDinheiro(null));
+        assertThrows(IllegalArgumentException.class, () -> service.registrarVendaDinheiro(BigDecimal.ZERO));
+    }
+}
