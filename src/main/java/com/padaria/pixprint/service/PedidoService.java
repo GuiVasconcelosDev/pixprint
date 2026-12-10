@@ -24,6 +24,9 @@ public class PedidoService {
 
     private static final Logger log = LoggerFactory.getLogger(PedidoService.class);
 
+    /** Teto de uma venda em dinheiro, para barrar digitação errada ou abuso da API. */
+    private static final BigDecimal VALOR_MAXIMO_DINHEIRO = new BigDecimal("5000.00");
+
     private final PedidoRepository pedidoRepository;
     private final ImpressaoService impressaoService;
     private final PixGatewayService pixGatewayService;
@@ -111,15 +114,23 @@ public class PedidoService {
         pedidoRepository.save(pedido);
     }
 
+    /** Venda paga em dinheiro: o caixa informa o valor e a ficha sai na hora. */
     public Pedido registrarVendaDinheiro(BigDecimal valor) {
         if (valor == null || valor.signum() <= 0) {
             throw new IllegalArgumentException("Informe um valor maior que zero.");
         }
+        if (valor.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException("Use no máximo 2 casas decimais.");
+        }
+        if (valor.compareTo(VALOR_MAXIMO_DINHEIRO) > 0) {
+            throw new IllegalArgumentException("Valor acima do limite de R$ 5.000,00.");
+        }
+        BigDecimal valorFinal = valor.setScale(2, RoundingMode.UNNECESSARY);
 
         OffsetDateTime agora = OffsetDateTime.now();
         Pedido pedido = new Pedido();
         pedido.setFormaPagamento(FormaPagamento.DINHEIRO);
-        pedido.setValor(valor.setScale(2, RoundingMode.HALF_UP));
+        pedido.setValor(valorFinal);
         pedido.setTxid("DIN" + UUID.randomUUID().toString().replace("-", ""));
         pedido.setCriadoEm(agora);
         pedido.setPagoEm(agora);
