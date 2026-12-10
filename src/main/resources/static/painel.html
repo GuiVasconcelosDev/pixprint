@@ -92,7 +92,12 @@
       const token = sessionStorage.getItem('caixa_token');
       if (!token) { mostrarAvisoLogin(); return; }
 
-      const resp = await fetch(`/api/caixa/painel?data=${inputData.value}`, { headers: { 'X-Caixa-Token': token } });
+      let resp;
+      try {
+        resp = await fetch(`/api/caixa/painel?data=${inputData.value}`, { headers: { 'X-Caixa-Token': token } });
+      } catch (e) {
+        return; // sem conexão com o servidor: mantém a tela como está
+      }
       if (resp.status === 401) { sessionStorage.removeItem('caixa_token'); mostrarAvisoLogin(); return; }
       if (!resp.ok) return;
       const d = await resp.json();
@@ -126,7 +131,7 @@
         return `<div class="col" title="${esc(titulo)}">
           <div class="barra din" style="height:${aDin}px"></div>
           <div class="barra pix" style="height:${aPix}px"></div>
-          <span>${h.hora}h</span>
+          <span>${esc(h.hora)}h</span>
         </div>`;
       }).join('');
     }
