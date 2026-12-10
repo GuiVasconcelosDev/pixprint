@@ -90,7 +90,7 @@
 
   <div id="tela-login" class="login-card">
     <h2>Acesso ao Caixa</h2>
-    <p>Informe usuário e senha para conferir o fechamento Pix.</p>
+    <p>Informe usuário e senha para operar o caixa.</p>
     <form class="login-form" onsubmit="fazerLogin(event)">
       <input type="text" id="login-usuario" placeholder="Usuário" autocomplete="username" required />
       <input type="password" id="login-senha" placeholder="Senha" autocomplete="current-password" required />
@@ -145,7 +145,13 @@
 
   <script>
     const inputData = document.getElementById('data-filtro');
-    inputData.value = new Date().toISOString().split('T')[0];
+    function hojeLocal() {
+      const d = new Date();
+      return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    }
+    inputData.value = hojeLocal();
+
+    const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     async function fazerLogin(event) {
       event.preventDefault();
@@ -209,9 +215,14 @@
         return;
       }
 
-      const resp = await fetch(`/api/caixa/fechamento?data=${inputData.value}`, {
-        headers: { 'X-Caixa-Token': token }
-      });
+      let resp;
+      try {
+        resp = await fetch(`/api/caixa/fechamento?data=${inputData.value}`, {
+          headers: { 'X-Caixa-Token': token }
+        });
+      } catch (e) {
+        return; // sem conexão com o servidor: mantém a tela como está
+      }
 
       if (resp.status === 401) {
         voltarParaLogin();
@@ -238,16 +249,16 @@
         const acoesHtml = f.status === 'RETIRADA'
           ? '<span style="color:#6b7280;font-size:0.85rem;">Entregue</span>'
           : `<div class="acoes-celula">
-               <button class="btn-acao btn-reimprimir" onclick="executarAcao('/api/caixa/reimprimir/${f.txid}', this, '2ª Via')">2ª Via</button>
-               <button class="btn-acao btn-retirar" onclick="executarAcao('/api/caixa/retirar/${f.txid}', this, 'Dar Baixa')">Dar Baixa</button>
+               <button class="btn-acao btn-reimprimir" data-acao="reimprimir" data-txid="${esc(f.txid)}">2ª Via</button>
+               <button class="btn-acao btn-retirar" data-acao="retirar" data-txid="${esc(f.txid)}">Dar Baixa</button>
              </div>`;
 
         return `<tr>
           <td>${hora}</td>
-          <td><strong>${curto}</strong></td>
+          <td><strong>${esc(curto)}</strong></td>
           <td><span class="badge ${f.formaPagamento === 'DINHEIRO' ? 'dinheiro' : ''}">${f.formaPagamento === 'DINHEIRO' ? 'Dinheiro' : 'Pix'}</span></td>
           <td>${valor}</td>
-          <td><span class="${classeStatus}">${f.status}</span></td>
+          <td><span class="${classeStatus}">${esc(f.status)}</span></td>
           <td>${acoesHtml}</td>
         </tr>`;
       }).join('');
@@ -261,6 +272,7 @@
       const campo = document.getElementById('valor-dinheiro');
       const valor = Number(campo.value);
       if (!(valor > 0)) { alert('Informe um valor maior que zero.'); return; }
+      if (!/^\d+([.,]\d{1,2})?$/.test(campo.value.trim())) { alert('Use no máximo 2 casas decimais.'); return; }
 
       botao.disabled = true;
       try {
@@ -326,6 +338,14 @@
         botao.textContent = labelOriginal;
       }
     }
+
+    document.getElementById('tabela-fichas').addEventListener('click', (e) => {
+      const botao = e.target.closest('button[data-acao]');
+      if (!botao) return;
+      const acao = botao.dataset.acao; // 'reimprimir' ou 'retirar'
+      const txid = encodeURIComponent(botao.dataset.txid);
+      executarAcao(`/api/caixa/${acao}/${txid}`, botao, acao === 'reimprimir' ? '2ª Via' : 'Dar Baixa');
+    });
 
     if (sessionStorage.getItem('caixa_token')) {
       mostrarPainel();
