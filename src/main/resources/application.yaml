@@ -16,6 +16,9 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  web:
+    resources:
+      add-mappings: false
 
 impressora:
   porta: ${IMPRESSORA_PORTA:/dev/usb/lp0}
@@ -32,3 +35,18 @@ caixa:
 
 padaria:
   nome: ${PADARIA_NOME:PADARIA KI-PAO}
+
+server:
+  forward-headers-strategy: ${FORWARD_HEADERS:none}
+  max-http-request-header-size: 16KB
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
+
+seguranca:
+  limite:
+    webhook-por-minuto: ${LIMITE_WEBHOOK:120}
+    caixa-por-minuto: ${LIMITE_CAIXA:300}
+    login-por-minuto: ${LIMITE_LOGIN:20}
+    geral-por-minuto: ${LIMITE_GERAL:600}

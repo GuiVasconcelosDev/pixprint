@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,8 +24,10 @@ import com.padaria.pixprint.repository.PedidoRepository;
 public class PedidoService {
 
     private static final Logger log = LoggerFactory.getLogger(PedidoService.class);
+    private static final Pattern ID_PIX = Pattern.compile("^[A-Za-z0-9._-]{1,100}$");
+    private static final Pattern VALOR_PIX = Pattern.compile("^\\d{1,10}(\\.\\d{1,2})?$");
 
-    /** Teto de uma venda em dinheiro, para barrar digitação errada ou abuso da API. */
+    
     private static final BigDecimal VALOR_MAXIMO_DINHEIRO = new BigDecimal("5000.00");
 
     private final PedidoRepository pedidoRepository;
@@ -72,9 +75,19 @@ public class PedidoService {
         if (item.valor() == null || item.valor().isBlank()) {
             throw new IllegalArgumentException("Pix sem valor");
         }
+        
+        if (!ID_PIX.matcher(item.endToEndId()).matches()) {
+            throw new IllegalArgumentException("endToEndId com formato inválido");
+        }
+        if (item.txid() != null && !item.txid().isBlank() && !ID_PIX.matcher(item.txid()).matches()) {
+            throw new IllegalArgumentException("txid com formato inválido");
+        }
+        if (!VALOR_PIX.matcher(item.valor()).matches()) {
+            throw new IllegalArgumentException("Pix com valor em formato inválido");
+        }
         BigDecimal valor = new BigDecimal(item.valor());
         if (valor.signum() <= 0) {
-            throw new IllegalArgumentException("Pix com valor inválido: " + item.valor());
+            throw new IllegalArgumentException("Pix com valor inválido");
         }
 
         if (pedidoRepository.existsByEndToEndId(item.endToEndId())) {
@@ -114,7 +127,7 @@ public class PedidoService {
         pedidoRepository.save(pedido);
     }
 
-    /** Venda paga em dinheiro: o caixa informa o valor e a ficha sai na hora. */
+    
     public Pedido registrarVendaDinheiro(BigDecimal valor) {
         if (valor == null || valor.signum() <= 0) {
             throw new IllegalArgumentException("Informe um valor maior que zero.");

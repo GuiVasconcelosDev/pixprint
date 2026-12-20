@@ -1,0 +1,19 @@
+name: CI
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      # Testes que não precisam de banco. O teste de contexto completo roda localmente com o Postgres.
+      - run: mvn -B -ntp "-Dtest=!PixprintApplicationTests" test
