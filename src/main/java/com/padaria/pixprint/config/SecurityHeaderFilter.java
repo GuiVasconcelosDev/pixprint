@@ -1,6 +1,7 @@
 package com.padaria.pixprint.config;
 
 import java.io.IOException;
+import java.util.Locale;
 
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -16,6 +17,29 @@ import jakarta.servlet.http.HttpServletResponse;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class SecurityHeaderFilter extends OncePerRequestFilter {
 
+    static String caminhoRelativo(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if (uri == null) return "";
+        String ctx = request.getContextPath();
+        if (ctx != null && !ctx.isEmpty() && uri.startsWith(ctx)) {
+            return uri.substring(ctx.length());
+        }
+        return uri;
+    }
+
+    private static boolean caminhoSuspeito(String uri) {
+        if (uri == null) return true;
+        String lower = uri.toLowerCase(Locale.ROOT);
+        return uri.contains("//")
+                || uri.contains("..")
+                || uri.contains(";")
+                || uri.contains("\\")
+                || lower.contains("%2e%2e")
+                || lower.contains("%2f")
+                || lower.contains("%5c")
+                || lower.contains("%3b");
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
@@ -27,12 +51,17 @@ public class SecurityHeaderFilter extends OncePerRequestFilter {
         response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
         response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 
-        String proto = request.getHeader("X-Forwarded-Proto");
-        if (request.isSecure() || "https".equalsIgnoreCase(proto)) {
+        if (request.isSecure()) {
             response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+        }
+
+        if (caminhoSuspeito(request.getRequestURI())) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            response.setContentType("application/json;charset=UTF-8");
+            response.getWriter().write("{\"erro\":\"Caminho inválido.\"}");
+            return;
         }
 
         filterChain.doFilter(request, response);
     }
-
 }

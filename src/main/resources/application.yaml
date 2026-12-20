@@ -4,7 +4,7 @@ spring:
   config:
     import: optional:file:.env[.properties]
   datasource:
-    url: jdbc:postgresql://localhost:5432/padaria_pix
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/padaria_pix}
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
     driver-class-name: org.postgresql.Driver
@@ -19,10 +19,15 @@ spring:
   web:
     resources:
       add-mappings: false
+  task:
+    scheduling:
+      pool:
+        size: 3
 
 impressora:
   porta: ${IMPRESSORA_PORTA:/dev/usb/lp0}
   reimpressao-intervalo-ms: 15000
+  reimpressao-janela-minutos: ${IMPRESSORA_REIMPRESSAO_JANELA_MIN:120}
   feed-corte: ${IMPRESSORA_FEED_CORTE:1}
 
 pix:
@@ -37,6 +42,8 @@ padaria:
   nome: ${PADARIA_NOME:PADARIA KI-PAO}
 
 server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  shutdown: graceful
   forward-headers-strategy: ${FORWARD_HEADERS:none}
   max-http-request-header-size: 16KB
   error:

@@ -18,10 +18,15 @@ public interface PedidoRepository extends JpaRepository<Pedido, UUID> {
 
     List<Pedido> findByStatusOrderByPagoEmAsc(StatusPedido status);
 
-    List<Pedido> findByStatusInAndPagoEmBetweenOrderByPagoEmDesc(
+   List<Pedido> findByStatusInAndPagoEmGreaterThanEqualAndPagoEmLessThanOrderByPagoEmDesc(
         List<StatusPedido> statuses,
         OffsetDateTime inicio,
-        OffsetDateTime fim
-    );
+        OffsetDateTime fimExclusivo
+);
+
+    List<Pedido> findTop20ByStatusAndPagoEmGreaterThanEqualOrderByPagoEmAsc(
+        StatusPedido status,
+        OffsetDateTime inicio
+);
 
 }

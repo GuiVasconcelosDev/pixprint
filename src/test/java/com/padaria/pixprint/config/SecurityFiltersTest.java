@@ -29,7 +29,7 @@ class SecurityFiltersTest {
     void hstsAparecePorTrasDeProxyHttps() throws Exception {
         var filtro = new SecurityHeaderFilter();
         var req = new MockHttpServletRequest("GET", "/api/caixa/painel");
-        req.addHeader("X-Forwarded-Proto", "https");
+        req.setSecure(true); // preenchido pelo Tomcat em produção com FORWARD_HEADERS=native
         var res = new MockHttpServletResponse();
 
         filtro.doFilter(req, res, new MockFilterChain());
@@ -38,10 +38,51 @@ class SecurityFiltersTest {
     }
 
     @Test
+    void hstsIgnoraXForwardedProtoForjado() throws Exception {
+        var filtro = new SecurityHeaderFilter();
+        var req = new MockHttpServletRequest("GET", "/api/caixa/painel");
+        req.addHeader("X-Forwarded-Proto", "https");
+        req.setSecure(false);
+        var res = new MockHttpServletResponse();
+
+        filtro.doFilter(req, res, new MockFilterChain());
+
+        assertNull(res.getHeader("Strict-Transport-Security"));
+    }
+
+    @Test
+    void caminhoSuspeitoRecebe400() throws Exception {
+        var filtro = new SecurityHeaderFilter();
+        var req = new MockHttpServletRequest("GET", "/api//caixa/painel");
+        var res = new MockHttpServletResponse();
+
+        filtro.doFilter(req, res, new MockFilterChain());
+
+        assertEquals(400, res.getStatus());
+    }
+
+    @Test
     void corpoGrandeRecebe413() throws Exception {
         var filtro = new BodySizeLimitFilter();
         var req = new MockHttpServletRequest("POST", "/api/caixa/dinheiro");
-        req.setContent(new byte[70 * 1024]);
+        req.setContent(new byte[(int) BodySizeLimitFilter.LIMIT_BYTES + 1]);
+        var res = new MockHttpServletResponse();
+
+        filtro.doFilter(req, res, new MockFilterChain());
+
+        assertEquals(413, res.getStatus());
+    }
+
+    @Test
+    void corpoChunkedGrandeRecebe413() throws Exception {
+        var filtro = new BodySizeLimitFilter();
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/caixa/dinheiro") {
+            @Override
+            public long getContentLengthLong() {
+                return -1L;
+            }
+        };
+        req.setContent(new byte[(int) BodySizeLimitFilter.LIMIT_BYTES + 1]);
         var res = new MockHttpServletResponse();
 
         filtro.doFilter(req, res, new MockFilterChain());

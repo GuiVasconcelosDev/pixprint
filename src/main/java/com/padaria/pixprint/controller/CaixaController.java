@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -87,23 +88,43 @@ public class CaixaController {
         }
 
         String operador = authController.getUsuarioDaSessao(token);
+        OffsetDateTime agora = OffsetDateTime.now();
 
+        boolean impresso;
         try {
             impressaoService.imprimirFichaPao(pedido, true);
-            pedido.setStatus(StatusPedido.IMPRESSO);
-            pedido.setReimpressoEm(OffsetDateTime.now());
-            pedido.setReimpressoPor(operador != null ? operador : "desconhecido");
-            repository.save(pedido);
-            auditoria.registrar(operador, "REIMPRESSAO", pedido.getCodigoFicha(),
-                    "valor " + pedido.getValor(), request.getRemoteAddr());
-            return ResponseEntity.ok(Map.of("mensagem", "2ª via reimpressa com sucesso."));
+            impresso = true;
         } catch (Exception e) {
             log.error("Falha ao reimprimir a ficha {}: {}", pedido.getCodigoFicha(), e.getMessage());
+            impresso = false;
+        }
+
+        if (impresso) {
+            pedido.setStatus(StatusPedido.IMPRESSO);
+            if (pedido.getImpressoEm() == null) {
+                pedido.setImpressoEm(agora);
+            }
+            pedido.setReimpressoEm(agora);
+            pedido.setReimpressoPor(operador != null ? operador : "desconhecido");
+        } else {
             pedido.setStatus(StatusPedido.ERRO_IMPRESSAO);
+        }
+
+        try {
             repository.save(pedido);
+        } catch (OptimisticLockingFailureException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Este pedido foi alterado simultaneamente por outro operador. Atualize a tela."));
+        }
+
+        if (!impresso) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("erro", "Falha ao imprimir. Verifique a impressora."));
         }
+
+        auditoria.registrar(operador, "REIMPRESSAO", pedido.getCodigoFicha(),
+                "valor " + pedido.getValor(), request.getRemoteAddr());
+        return ResponseEntity.ok(Map.of("mensagem", "2ª via reimpressa com sucesso."));
     }
 
     @PostMapping("/retirar/{txid}")
@@ -128,7 +149,14 @@ public class CaixaController {
 
         pedido.setStatus(StatusPedido.RETIRADA);
         pedido.setRetiradoEm(OffsetDateTime.now());
-        repository.save(pedido);
+
+        try {
+            repository.save(pedido);
+        } catch (OptimisticLockingFailureException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Ficha já baixada ou alterada por outro operador."));
+        }
+
         auditoria.registrar(authController.getUsuarioDaSessao(token), "BAIXA", pedido.getCodigoFicha(),
                 "valor " + pedido.getValor(), request.getRemoteAddr());
 
@@ -142,7 +170,7 @@ public class CaixaController {
 
         LocalDate diaConsulta = (data != null) ? data : LocalDate.now(FUSO_PADARIA);
         OffsetDateTime inicioDia = diaConsulta.atStartOfDay(FUSO_PADARIA).toOffsetDateTime();
-        OffsetDateTime fimDia = diaConsulta.plusDays(1).atStartOfDay(FUSO_PADARIA).toOffsetDateTime().minusNanos(1);
+        OffsetDateTime fimExclusivo = diaConsulta.plusDays(1).atStartOfDay(FUSO_PADARIA).toOffsetDateTime();
 
         List<StatusPedido> statuses = List.of(
                 StatusPedido.PAGO,
@@ -151,9 +179,9 @@ public class CaixaController {
                 StatusPedido.RETIRADA
         );
 
-        List<Pedido> pedidosPagos = repository.findByStatusInAndPagoEmBetweenOrderByPagoEmDesc(
-                statuses, inicioDia, fimDia
-        );
+        List<Pedido> pedidosPagos = repository
+                .findByStatusInAndPagoEmGreaterThanEqualAndPagoEmLessThanOrderByPagoEmDesc(
+                        statuses, inicioDia, fimExclusivo);
 
         BigDecimal totalVendido = pedidosPagos.stream()
                 .map(Pedido::getValor)

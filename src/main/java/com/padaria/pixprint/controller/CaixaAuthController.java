@@ -62,21 +62,43 @@ public class CaixaAuthController {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                         .body(Map.of("erro", "Muitas tentativas incorretas. Aguarde 5 minutos."));
             }
-            tentativasPorIp.remove(ip);
-            registro = null;
+            tentativasPorIp.remove(ip, registro);
         }
 
         String usuario = Objects.toString(body.usuario(), "");
         String senha = Objects.toString(body.senha(), "");
 
         if (!credenciaisValidas(usuario, senha)) {
-            int novasFalhas = (registro != null ? registro.falhas() : 0) + 1;
-            Instant bloqueio = novasFalhas >= MAX_FALHAS ? agora.plus(BLOQUEIO) : null;
-            tentativasPorIp.put(ip, new TentativaLogin(novasFalhas, bloqueio, agora));
+            boolean[] jaBloqueado = {false};
+            TentativaLogin atualizado = tentativasPorIp.compute(ip, (chave, atual) -> {
+                if (atual != null && atual.bloqueadoAte() != null && agora.isBefore(atual.bloqueadoAte())) {
+                    jaBloqueado[0] = true;
+                    return atual;
+                }
+
+                int falhasAnteriores = 0;
+                if (atual != null) {
+                    boolean bloqueioExpirado = atual.bloqueadoAte() != null;
+                    boolean janelaExpirada = agora.isAfter(atual.ultimaFalha().plus(ESQUECER_FALHAS_APOS));
+                    if (!bloqueioExpirado && !janelaExpirada) {
+                        falhasAnteriores = atual.falhas();
+                    }
+                }
+
+                int novasFalhas = falhasAnteriores + 1;
+                Instant bloqueio = novasFalhas >= MAX_FALHAS ? agora.plus(BLOQUEIO) : null;
+                return new TentativaLogin(novasFalhas, bloqueio, agora);
+            });
+
+            if (jaBloqueado[0]) {
+                return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                        .body(Map.of("erro", "Muitas tentativas incorretas. Aguarde 5 minutos."));
+            }
 
             String usuarioSeguro = AuditoriaService.limpar(usuario, 100);
-            log.warn("Falha de login do caixa: ip={} usuario={} tentativa={}", ip, usuarioSeguro, novasFalhas);
-            auditoria.registrar(usuarioSeguro, "LOGIN_FALHA", null, "tentativa " + novasFalhas, ip);
+            log.warn("Falha de login do caixa: ip={} usuario={} tentativa={}",
+                    ip, usuarioSeguro, atualizado.falhas());
+            auditoria.registrar(usuarioSeguro, "LOGIN_FALHA", null, "tentativa " + atualizado.falhas(), ip);
 
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("erro", "Usuário ou senha inválidos."));
@@ -118,7 +140,6 @@ public class CaixaAuthController {
         return sessao.usuario();
     }
 
-
     @Scheduled(fixedDelay = 600_000)
     public void limparExpirados() {
         Instant agora = Instant.now();
@@ -129,7 +150,10 @@ public class CaixaAuthController {
     }
 
     private boolean credenciaisValidas(String user, String pass) {
-        if (senhaEsperada == null || senhaEsperada.isBlank()) return false;
+        if (usuarioEsperado == null || usuarioEsperado.isBlank()
+                || senhaEsperada == null || senhaEsperada.isBlank()) {
+            return false;
+        }
         boolean userOk = MessageDigest.isEqual(
                 usuarioEsperado.getBytes(StandardCharsets.UTF_8),
                 user.getBytes(StandardCharsets.UTF_8));

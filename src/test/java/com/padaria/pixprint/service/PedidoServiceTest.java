@@ -11,6 +11,11 @@ import java.time.OffsetDateTime;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.padaria.pixprint.dto.PixWebHookPayload.PixItem;
 import com.padaria.pixprint.model.FormaPagamento;
@@ -22,7 +27,23 @@ class PedidoServiceTest {
 
     private final PedidoRepository repo = mock(PedidoRepository.class);
     private final ImpressaoService impressao = mock(ImpressaoService.class);
-    private final PedidoService service = new PedidoService(repo, impressao, null);
+    private final TransactionTemplate txTemplate = criarTxTemplate();
+    private final PedidoService service = new PedidoService(repo, impressao, null, txTemplate);
+
+    private static TransactionTemplate criarTxTemplate() {
+        return new TransactionTemplate(new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                return new SimpleTransactionStatus();
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {}
+
+            @Override
+            public void rollback(TransactionStatus status) {}
+        });
+    }
 
     private PixItem item(String e2e, String txid, String valor) {
         return new PixItem(e2e, txid, valor, OffsetDateTime.parse("2026-11-28T10:00:00Z"), "teste");
@@ -36,6 +57,7 @@ class PedidoServiceTest {
 
     @Test
     void qrFixoSemTxidCriaPedidoEImprime() throws IllegalAccessException {
+        when(repo.saveAndFlush(any(Pedido.class))).thenAnswer(i -> i.getArgument(0));
         when(repo.save(any(Pedido.class))).thenAnswer(i -> i.getArgument(0));
 
         service.processarPixRecebido(item("E0001ABCDEFGH", null, "18.50"));
@@ -55,11 +77,13 @@ class PedidoServiceTest {
         service.processarPixRecebido(item("E1", null, "10.00"));
 
         verify(impressao, never()).imprimirFichaPao(any(Pedido.class), anyBoolean());
+        verify(repo, never()).saveAndFlush(any(Pedido.class));
         verify(repo, never()).save(any(Pedido.class));
     }
 
     @Test
     void falhaDeImpressaoMantemPagamentoComoErroDeImpressao() throws IllegalAccessException {
+        when(repo.saveAndFlush(any(Pedido.class))).thenAnswer(i -> i.getArgument(0));
         when(repo.save(any(Pedido.class))).thenAnswer(i -> i.getArgument(0));
         doThrow(new RuntimeException("sem papel")).when(impressao).imprimirFichaPao(any(Pedido.class), eq(false));
 
@@ -78,6 +102,7 @@ class PedidoServiceTest {
 
     @Test
     void vendaEmDinheiroGeraFichaEImprime() {
+        when(repo.saveAndFlush(any(Pedido.class))).thenAnswer(i -> i.getArgument(0));
         when(repo.save(any(Pedido.class))).thenAnswer(i -> i.getArgument(0));
 
         Pedido p = service.registrarVendaDinheiro(new BigDecimal("12.5"));

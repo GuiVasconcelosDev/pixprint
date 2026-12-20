@@ -12,6 +12,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "pedidos")
@@ -37,6 +38,10 @@ public class Pedido {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private FormaPagamento formaPagamento = FormaPagamento.PIX;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long versao;
 
     private OffsetDateTime criadoEm = OffsetDateTime.now();
     private OffsetDateTime pagoEm;
@@ -146,4 +151,8 @@ public class Pedido {
 	public void setFormaPagamento(FormaPagamento formaPagamento) {
 		this.formaPagamento = formaPagamento;
 	}
+
+    public Long getVersion() {
+        return versao;
+    }
 }

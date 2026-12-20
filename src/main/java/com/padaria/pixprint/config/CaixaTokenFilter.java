@@ -2,6 +2,8 @@ package com.padaria.pixprint.config;
 
 import java.io.IOException;
 
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -14,6 +16,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class CaixaTokenFilter extends OncePerRequestFilter {
 
     private final CaixaAuthController authController;
@@ -24,8 +27,9 @@ public class CaixaTokenFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        return !uri.startsWith("/api/caixa") || uri.equals("/api/caixa/login");
+        String path = SecurityHeaderFilter.caminhoRelativo(request);
+        boolean rotaCaixa = path.equals("/api/caixa") || path.startsWith("/api/caixa/");
+        return !rotaCaixa || path.equals("/api/caixa/login");
     }
 
     @Override

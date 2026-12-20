@@ -16,10 +16,9 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
-public class RateLimitFilter extends OncePerRequestFilter{
+public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final long JANELA_MS = 60_000L;
 
@@ -38,7 +37,7 @@ public class RateLimitFilter extends OncePerRequestFilter{
     @Value("${seguranca.limite.caixa-por-minuto:300}")
     private int limiteCaixa;
 
-    @Value("${sseguranca.limite.login-por-minuto:20}")
+    @Value("${seguranca.limite.login-por-minuto:20}")
     private int limiteLogin;
 
     @Value("${seguranca.limite.geral-por-minuto:600}")
@@ -48,22 +47,24 @@ public class RateLimitFilter extends OncePerRequestFilter{
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/api/");
+        String path = SecurityHeaderFilter.caminhoRelativo(request);
+        return !path.startsWith("/api/");
     }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
 
-        String uri = request.getRequestURI();
+        String path = SecurityHeaderFilter.caminhoRelativo(request);
         String grupo;
         int limite;
-        if (uri.startsWith("/api/webhooks/")) {
+        if (path.startsWith("/api/webhooks/")) {
             grupo = "webhook";
             limite = limiteWebhook;
-        } else if (uri.equals(("/api/caixa/login"))) {
+        } else if (path.equals("/api/caixa/login") || path.equals("/api/caixa/login/")) {
             grupo = "login";
             limite = limiteLogin;
-        } else if (uri.startsWith("/api/caixa")) {
+        } else if (path.equals("/api/caixa") || path.startsWith("/api/caixa/")) {
             grupo = "caixa";
             limite = limiteCaixa;
         } else {
@@ -75,23 +76,23 @@ public class RateLimitFilter extends OncePerRequestFilter{
             response.setStatus(429);
             response.setHeader("Retry-After", "60");
             response.setContentType("application/json;charset=UTF-8");
-            response.getWriter().write("{\"erro\":\"Muitas requisições. Tente novamnete em instantes.\"}");
+            response.getWriter().write("{\"erro\":\"Muitas requisições. Tente novamente em instantes.\"}");
             return;
         }
-        
+
         filterChain.doFilter(request, response);
     }
 
-        private boolean permitir(String chave, int limite) {
-            long janela = System.currentTimeMillis() / JANELA_MS;
-            Contador c = contadores.compute(chave,(k, atual) -> (atual == null || atual.janela != janela) ? new Contador(janela) : atual);
+    private boolean permitir(String chave, int limite) {
+        long janela = System.currentTimeMillis() / JANELA_MS;
+        Contador c = contadores.compute(chave,
+                (k, atual) -> (atual == null || atual.janela != janela) ? new Contador(janela) : atual);
+        return c.n.incrementAndGet() <= limite;
+    }
 
-            return c.n.incrementAndGet() <= limite;
-        }
-
-        @Scheduled(fixedDelay = 120_000)
-        public void limparAntigos() {
-            long janela = System.currentTimeMillis() / JANELA_MS;
-            contadores.values().removeIf(c -> c.janela < janela - 1);
-        }
+    @Scheduled(fixedDelay = 120_000)
+    public void limparAntigos() {
+        long janela = System.currentTimeMillis() / JANELA_MS;
+        contadores.values().removeIf(c -> c.janela < janela - 1);
+    }
 }

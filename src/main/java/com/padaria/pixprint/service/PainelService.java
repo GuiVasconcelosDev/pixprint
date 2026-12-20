@@ -39,11 +39,12 @@ public class PainelService {
     @Transactional(readOnly = true)
     public PainelResponse gerar(LocalDate dia) {
         OffsetDateTime inicio = dia.atStartOfDay(FUSO_PADARIA).toOffsetDateTime();
-        OffsetDateTime fim = dia.plusDays(1).atStartOfDay(FUSO_PADARIA).toOffsetDateTime().minusNanos(1);
-        List<Pedido> pedidos = repository.findByStatusInAndPagoEmBetweenOrderByPagoEmDesc(STATUS_PAGOS, inicio, fim);
+        OffsetDateTime fimExclusivo = dia.plusDays(1).atStartOfDay(FUSO_PADARIA).toOffsetDateTime();
+        List<Pedido> pedidos = repository
+                .findByStatusInAndPagoEmGreaterThanEqualAndPagoEmLessThanOrderByPagoEmDesc(
+                        STATUS_PAGOS, inicio, fimExclusivo);
         return montar(dia, pedidos);
     }
-
 
     PainelResponse montar(LocalDate dia, List<Pedido> pedidos) {
         BigDecimal totalPix = BigDecimal.ZERO;
