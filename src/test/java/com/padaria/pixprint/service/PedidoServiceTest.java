@@ -2,6 +2,7 @@ package com.padaria.pixprint.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -94,5 +95,14 @@ class PedidoServiceTest {
     void vendaEmDinheiroComValorInvalidoLancaErro() {
         assertThrows(IllegalArgumentException.class, () -> service.registrarVendaDinheiro(null));
         assertThrows(IllegalArgumentException.class, () -> service.registrarVendaDinheiro(BigDecimal.ZERO));
+    }
+
+    @Test
+    void identificadoresEValorMalFormadosSaoRecusados() {
+        assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E 1; DROP", null, "5.00")));
+        assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E6", "tx id!", "5.00")));
+        assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E7", null, "1e9")));
+        assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E8", null, "-5.00")));
+        assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E9", null, "5.001")));
     }
 }
