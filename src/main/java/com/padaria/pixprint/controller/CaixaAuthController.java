@@ -17,7 +17,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.*;
 
+import com.padaria.pixprint.audit.AuditoriaService;
+import com.padaria.pixprint.dto.LoginRequest;
+
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/caixa")
@@ -39,11 +43,16 @@ public class CaixaAuthController {
     @Value("${caixa.senha}")
     private String senhaEsperada;
 
+    private final AuditoriaService auditoria;
     private final Map<String, Sessao> sessoesAtivas = new ConcurrentHashMap<>();
     private final Map<String, TentativaLogin> tentativasPorIp = new ConcurrentHashMap<>();
 
+    public CaixaAuthController(AuditoriaService auditoria) {
+        this.auditoria = auditoria;
+    }
+
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, String> body, HttpServletRequest request) {
+    public ResponseEntity<?> login(@RequestBody @Valid LoginRequest body, HttpServletRequest request) {
         String ip = request.getRemoteAddr();
         Instant agora = Instant.now();
         TentativaLogin registro = tentativasPorIp.get(ip);
@@ -53,19 +62,21 @@ public class CaixaAuthController {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                         .body(Map.of("erro", "Muitas tentativas incorretas. Aguarde 5 minutos."));
             }
-            // O bloqueio terminou: recomeça a contagem do zero.
             tentativasPorIp.remove(ip);
             registro = null;
         }
 
-        String usuario = valorSeguro(body, "usuario");
-        String senha = valorSeguro(body, "senha");
+        String usuario = Objects.toString(body.usuario(), "");
+        String senha = Objects.toString(body.senha(), "");
 
         if (!credenciaisValidas(usuario, senha)) {
             int novasFalhas = (registro != null ? registro.falhas() : 0) + 1;
             Instant bloqueio = novasFalhas >= MAX_FALHAS ? agora.plus(BLOQUEIO) : null;
             tentativasPorIp.put(ip, new TentativaLogin(novasFalhas, bloqueio, agora));
-            log.warn("Falha de login do caixa: ip={} tentativa={}", ip, novasFalhas);
+
+            String usuarioSeguro = AuditoriaService.limpar(usuario, 100);
+            log.warn("Falha de login do caixa: ip={} usuario={} tentativa={}", ip, usuarioSeguro, novasFalhas);
+            auditoria.registrar(usuarioSeguro, "LOGIN_FALHA", null, "tentativa " + novasFalhas, ip);
 
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("erro", "Usuário ou senha inválidos."));
@@ -75,14 +86,19 @@ public class CaixaAuthController {
         String token = UUID.randomUUID().toString();
         sessoesAtivas.put(token, new Sessao(usuario, agora.plus(VALIDADE_SESSAO)));
         log.info("Login do caixa: usuario={} ip={}", usuario, ip);
+        auditoria.registrar(usuario, "LOGIN_OK", null, null, ip);
 
         return ResponseEntity.ok(Map.of("token", token, "usuario", usuario));
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@RequestHeader(value = "X-Caixa-Token", required = false) String token) {
+    public ResponseEntity<Void> logout(@RequestHeader(value = "X-Caixa-Token", required = false) String token,
+                                       HttpServletRequest request) {
         if (token != null) {
-            sessoesAtivas.remove(token);
+            Sessao sessao = sessoesAtivas.remove(token);
+            if (sessao != null) {
+                auditoria.registrar(sessao.usuario(), "LOGOUT", null, null, request.getRemoteAddr());
+            }
         }
         return ResponseEntity.ok().build();
     }
@@ -102,7 +118,7 @@ public class CaixaAuthController {
         return sessao.usuario();
     }
 
-  
+
     @Scheduled(fixedDelay = 600_000)
     public void limparExpirados() {
         Instant agora = Instant.now();
@@ -110,10 +126,6 @@ public class CaixaAuthController {
         tentativasPorIp.values().removeIf(t ->
                 agora.isAfter(t.ultimaFalha().plus(ESQUECER_FALHAS_APOS))
                         && (t.bloqueadoAte() == null || agora.isAfter(t.bloqueadoAte())));
-    }
-
-    private String valorSeguro(Map<String, String> body, String chave) {
-        return body == null ? "" : Objects.toString(body.get(chave), "");
     }
 
     private boolean credenciaisValidas(String user, String pass) {

@@ -6,13 +6,17 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.padaria.pixprint.audit.AuditoriaService;
 import com.padaria.pixprint.dto.FechamentoCaixaResponse;
 import com.padaria.pixprint.dto.ItemCaixaResponse;
 import com.padaria.pixprint.dto.PainelResponse;
@@ -24,37 +28,51 @@ import com.padaria.pixprint.service.ImpressaoService;
 import com.padaria.pixprint.service.PainelService;
 import com.padaria.pixprint.service.PedidoService;
 
+import jakarta.servlet.http.HttpServletRequest;
 
 @RestController
 @RequestMapping("/api/caixa")
 public class CaixaController {
 
+    private static final Logger log = LoggerFactory.getLogger(CaixaController.class);
     private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Fortaleza");
+    private static final Pattern TXID = Pattern.compile("^[A-Za-z0-9._-]{1,100}$");
 
     private final PedidoRepository repository;
     private final PedidoService pedidoService;
     private final PainelService painelService;
     private final ImpressaoService impressaoService;
     private final CaixaAuthController authController;
+    private final AuditoriaService auditoria;
 
     public CaixaController(
             PedidoRepository repository,
             ImpressaoService impressaoService,
             CaixaAuthController authController,
             PedidoService pedidoService,
-            PainelService painelService) {
+            PainelService painelService,
+            AuditoriaService auditoria) {
         this.repository = repository;
         this.impressaoService = impressaoService;
         this.authController = authController;
         this.pedidoService = pedidoService;
         this.painelService = painelService;
+        this.auditoria = auditoria;
+    }
+
+    private void validarTxid(String txid) {
+        if (txid == null || !TXID.matcher(txid).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Identificador inválido.");
+        }
     }
 
     @PostMapping("/reimprimir/{txid}")
     public ResponseEntity<?> reimprimirFicha(
             @PathVariable String txid,
-            @RequestHeader("X-Caixa-Token") String token) {
+            @RequestHeader("X-Caixa-Token") String token,
+            HttpServletRequest request) {
 
+        validarTxid(txid);
         Pedido pedido = repository.findByTxid(txid)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado."));
 
@@ -76,17 +94,25 @@ public class CaixaController {
             pedido.setReimpressoEm(OffsetDateTime.now());
             pedido.setReimpressoPor(operador != null ? operador : "desconhecido");
             repository.save(pedido);
+            auditoria.registrar(operador, "REIMPRESSAO", pedido.getCodigoFicha(),
+                    "valor " + pedido.getValor(), request.getRemoteAddr());
             return ResponseEntity.ok(Map.of("mensagem", "2ª via reimpressa com sucesso."));
         } catch (Exception e) {
+            log.error("Falha ao reimprimir a ficha {}: {}", pedido.getCodigoFicha(), e.getMessage());
             pedido.setStatus(StatusPedido.ERRO_IMPRESSAO);
             repository.save(pedido);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("erro", "Falha física na impressora: " + e.getMessage()));
+                    .body(Map.of("erro", "Falha ao imprimir. Verifique a impressora."));
         }
     }
 
     @PostMapping("/retirar/{txid}")
-    public ResponseEntity<?> marcarRetirada(@PathVariable String txid) {
+    public ResponseEntity<?> marcarRetirada(
+            @PathVariable String txid,
+            @RequestHeader("X-Caixa-Token") String token,
+            HttpServletRequest request) {
+
+        validarTxid(txid);
         Pedido pedido = repository.findByTxid(txid)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado."));
 
@@ -103,6 +129,8 @@ public class CaixaController {
         pedido.setStatus(StatusPedido.RETIRADA);
         pedido.setRetiradoEm(OffsetDateTime.now());
         repository.save(pedido);
+        auditoria.registrar(authController.getUsuarioDaSessao(token), "BAIXA", pedido.getCodigoFicha(),
+                "valor " + pedido.getValor(), request.getRemoteAddr());
 
         return ResponseEntity.ok(Map.of("mensagem", "Retirada confirmada."));
     }
@@ -153,22 +181,27 @@ public class CaixaController {
     }
 
     @PostMapping("/dinheiro")
-    public ResponseEntity<?> registarVendaDinheiro(@RequestBody VendaDinheiroRequest request) {
+    public ResponseEntity<?> registrarVendaDinheiro(
+            @RequestBody VendaDinheiroRequest requisicao,
+            @RequestHeader("X-Caixa-Token") String token,
+            HttpServletRequest request) {
         try {
-                Pedido pedido = pedidoService.registrarVendaDinheiro(request == null ? null : request.valor());
-                return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
-                        "codigoFicha", pedido.getCodigoFicha(),
-                        "status", pedido.getStatus().name()));
+            Pedido pedido = pedidoService.registrarVendaDinheiro(requisicao == null ? null : requisicao.valor());
+            auditoria.registrar(authController.getUsuarioDaSessao(token), "VENDA_DINHEIRO", pedido.getCodigoFicha(),
+                    "valor " + pedido.getValor(), request.getRemoteAddr());
+            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+                    "codigoFicha", pedido.getCodigoFicha(),
+                    "status", pedido.getStatus().name()));
         } catch (IllegalArgumentException e) {
-                return ResponseEntity.badRequest().body(Map.of("erro", e.getMessage()));
+            return ResponseEntity.badRequest().body(Map.of("erro", e.getMessage()));
         }
     }
 
     @GetMapping("/painel")
     public ResponseEntity<PainelResponse> painel(
-        @RequestParam(required = false)
-        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data) {
-                LocalDate dia = (data != null) ? data : LocalDate.now(FUSO_PADARIA);
-                return ResponseEntity.ok(painelService.gerar(dia));
-        }
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data) {
+        LocalDate dia = (data != null) ? data : LocalDate.now(FUSO_PADARIA);
+        return ResponseEntity.ok(painelService.gerar(dia));
+    }
 }

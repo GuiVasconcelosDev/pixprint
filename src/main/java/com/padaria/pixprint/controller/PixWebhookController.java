@@ -20,6 +20,7 @@ public class PixWebhookController {
 
     private static final Logger log = LoggerFactory.getLogger(PixWebhookController.class);
     private final PedidoService pedidoService;
+    private static final int MAX_ITENS_POR_AVISO = 100;
 
     public PixWebhookController(PedidoService pedidoService) {
         this.pedidoService = pedidoService;
@@ -29,6 +30,11 @@ public class PixWebhookController {
     public ResponseEntity<Void> receberPix(@RequestBody PixWebHookPayload payload) {
         if (payload == null || payload.pix() == null) {
             return ResponseEntity.ok().build();
+        }
+
+        if (payload.pix().size() > MAX_ITENS_POR_AVISO) {
+            log.warn("Aviso de Pix recusado: {} itens (limite {})", payload.pix().size(), MAX_ITENS_POR_AVISO);
+            return ResponseEntity.badRequest().build();
         }
 
         boolean falhaTemporaria = false;
