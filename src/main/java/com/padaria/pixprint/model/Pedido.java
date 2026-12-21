@@ -2,6 +2,7 @@ package com.padaria.pixprint.model;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Locale;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -43,6 +44,9 @@ public class Pedido {
     @Column(name = "version", nullable = false)
     private Long versao;
 
+    @Column(name = "nome_pagador", length = 120)
+    private String nomePagador;
+
     private OffsetDateTime criadoEm = OffsetDateTime.now();
     private OffsetDateTime pagoEm;
     private OffsetDateTime impressoEm;
@@ -55,11 +59,11 @@ public class Pedido {
     }
 
     public String getCodigoFicha() {
-        String ref = getReferencia();
-        if(ref == null) return "";
-        return  ref.length() > 8 ? ref.substring(ref.length() - 8) : ref;
-    }
-
+    String ref = getReferencia();
+    if (ref == null) return "";
+    String curta = ref.length() > 8 ? ref.substring(ref.length() - 8) : ref;
+    return curta.toUpperCase(Locale.ROOT);
+}
     public UUID getId() {
         return id;
     }
@@ -154,5 +158,13 @@ public class Pedido {
 
     public Long getVersion() {
         return versao;
+    }
+
+    public String getNomePagador() {
+        return nomePagador;
+    }
+
+    public void setNomePagador(String nomePagador) {
+        this.nomePagador = nomePagador;
     }
 }

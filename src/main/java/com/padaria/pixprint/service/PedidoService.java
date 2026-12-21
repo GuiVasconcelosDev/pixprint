@@ -20,6 +20,7 @@ import com.padaria.pixprint.model.FormaPagamento;
 import com.padaria.pixprint.model.Pedido;
 import com.padaria.pixprint.model.StatusPedido;
 import com.padaria.pixprint.repository.PedidoRepository;
+import com.padaria.pixprint.util.NomePagadorUtils;
 
 @Service
 public class PedidoService {
@@ -34,16 +35,28 @@ public class PedidoService {
     private final ImpressaoService impressaoService;
     private final PixGatewayService pixGatewayService;
     private final TransactionTemplate transactionTemplate;
+    private final ConsultaPagadorPixService consultaPagadorPixService;
 
     public PedidoService(
             PedidoRepository pedidoRepository,
             ImpressaoService impressaoService,
             @Autowired(required = false) PixGatewayService pixGatewayService,
             TransactionTemplate transactionTemplate) {
+        this(pedidoRepository, impressaoService, pixGatewayService, transactionTemplate, null);
+    }
+
+    @Autowired
+    public PedidoService(
+            PedidoRepository pedidoRepository,
+            ImpressaoService impressaoService,
+            @Autowired(required = false) PixGatewayService pixGatewayService,
+            TransactionTemplate transactionTemplate,
+            @Autowired(required = false) ConsultaPagadorPixService consultaPagadorPixService) {
         this.pedidoRepository = pedidoRepository;
         this.impressaoService = impressaoService;
         this.pixGatewayService = pixGatewayService;
         this.transactionTemplate = transactionTemplate;
+        this.consultaPagadorPixService = consultaPagadorPixService;
     }
 
     public PedidoResponse criarPedido(BigDecimal valor) {
@@ -93,6 +106,10 @@ public class PedidoService {
             throw new IllegalArgumentException("Pix com valor inválido");
         }
 
+        String nomePagador = (item.pagador() != null)
+                ? NomePagadorUtils.abreviar(item.pagador().nome())
+                : null;
+
         // Transação 1: grava e faz flush antes de acionar a impressora
         Pedido pedido = transactionTemplate.execute(status -> {
             if (pedidoRepository.existsByEndToEndId(item.endToEndId())) {
@@ -122,6 +139,9 @@ public class PedidoService {
                 p.setCriadoEm(OffsetDateTime.now());
             }
 
+            if (nomePagador != null) {
+                p.setNomePagador(nomePagador);
+            }
             p.setEndToEndId(item.endToEndId());
             p.setPagoEm(item.horario() != null ? item.horario() : OffsetDateTime.now());
             p.setStatus(StatusPedido.PAGO);
@@ -148,6 +168,16 @@ public class PedidoService {
         } catch (OptimisticLockingFailureException e) {
             log.warn("Status da ficha {} já foi alterado por outro operador durante a impressão.",
                     pedido.getCodigoFicha());
+        }
+
+        // Gancho opcional (ex.: Sicredi) para enriquecer nome_pagador fora do fluxo crítico
+        if (pedido.getNomePagador() == null && consultaPagadorPixService != null) {
+            try {
+                consultaPagadorPixService.enriquecerNomePagadorAsync(pedido.getId(), pedido.getEndToEndId());
+            } catch (Exception e) {
+                log.warn("Falha ao agendar consulta do pagador da ficha {}: {}",
+                        pedido.getCodigoFicha(), e.getMessage());
+            }
         }
     }
 
