@@ -21,12 +21,15 @@ public record PainelResponse(
 ) {
 
     public record VendaPorHora(int hora, BigDecimal pix, BigDecimal dinheiro) {
-
     }
 
-    public record UltimoPagamento(String hora, String codigoFicha, BigDecimal valor,
-        FormaPagamento forma, StatusPedido status) {
-            
-        }
-
+    public record UltimoPagamento(
+        String hora,
+        String codigoFicha,
+        BigDecimal valor,
+        FormaPagamento forma,
+        StatusPedido status,
+        String nomePagador
+    ) {
+    }
 }
