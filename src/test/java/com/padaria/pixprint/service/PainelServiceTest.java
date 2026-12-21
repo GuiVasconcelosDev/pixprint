@@ -21,7 +21,6 @@ class PainelServiceTest {
     private final PainelService service = new PainelService(mock(PedidoRepository.class));
     private static final LocalDate DIA = LocalDate.of(2026, 11, 28);
 
-    
     private Pedido pedido(String valor, FormaPagamento forma, String horarioUtc) {
         Pedido p = new Pedido();
         p.setValor(new BigDecimal(valor));
@@ -73,5 +72,17 @@ class PainelServiceTest {
         assertEquals(0, BigDecimal.ZERO.compareTo(r.ticketMedio()));
         assertTrue(r.porHora().isEmpty());
         assertTrue(r.ultimos().isEmpty());
+    }
+
+    @Test
+    void ultimosIncluiNomePagadorQuandoPresente() {
+        Pedido pix = pedido("18.50", FormaPagamento.PIX, "2026-11-28T14:00:00Z");
+        pix.setNomePagador("MARIA S.");
+        Pedido dinheiro = pedido("10.00", FormaPagamento.DINHEIRO, "2026-11-28T13:00:00Z");
+
+        PainelResponse r = service.montar(DIA, List.of(pix, dinheiro));
+
+        assertEquals("MARIA S.", r.ultimos().get(0).nomePagador());
+        assertNull(r.ultimos().get(1).nomePagador());
     }
 }

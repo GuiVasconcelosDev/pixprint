@@ -91,7 +91,8 @@ public class PainelService {
                         p.getCodigoFicha(),
                         p.getValor(),
                         p.getFormaPagamento(),
-                        p.getStatus()))
+                        p.getStatus(),
+                        p.getNomePagador()))
                 .toList();
 
         return new PainelResponse(dia, totalPix, totalDinheiro, total, atendimentos,
