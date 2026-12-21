@@ -96,6 +96,7 @@ public class ImpressaoService {
             String nomeSeguro = limparTextoImpressao(nomePadaria).toUpperCase(LOCALE_PT_BR);
             String referencia = limparTextoImpressao(pedido.getReferencia());
             String fichaCurta = limparTextoImpressao(pedido.getCodigoFicha());
+            String pagador = limparTextoImpressao(pedido.getNomePagador());
 
             escpos.writeLF(titulo, nomeSeguro);
 
@@ -106,8 +107,13 @@ public class ImpressaoService {
             escpos.writeLF(centro, "------------------------------")
                 .writeLF(negritoCentro, tipoPagamento)
                 .writeLF(valorDestaque, valorFormat)
-                .writeLF(negritoCentro, "Ficha: #" + fichaCurta)
-                .writeLF(centro, "Pago em: " + dataHora)
+                .writeLF(negritoCentro, "Ficha: #" + fichaCurta);
+
+            if (!pagador.isEmpty()) {
+                escpos.writeLF(centro, "Pagador: " + pagador);
+            }
+
+            escpos.writeLF(centro, "Pago em: " + dataHora)
                 .writeLF(centro, "ID: " + referencia)
                 .writeLF(centro, "------------------------------")
                 .writeLF(negritoCentro, "ENTREGUE NO BALCAO");

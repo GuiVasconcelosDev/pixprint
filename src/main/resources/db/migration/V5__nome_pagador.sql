@@ -1,0 +1,2 @@
+ALTER TABLE pedidos
+    ADD COLUMN IF NOT EXISTS nome_pagador VARCHAR(120);
