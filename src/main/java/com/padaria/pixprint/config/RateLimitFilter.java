@@ -17,10 +17,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 10)
+@Order(Ordered.HIGHEST_PRECEDENCE + 5)
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final long JANELA_MS = 60_000L;
+    private static final int MAX_CHAVES = 10_000;
 
     private static final class Contador {
         final long janela;
@@ -84,6 +85,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private boolean permitir(String chave, int limite) {
+        if (!contadores.containsKey(chave) && contadores.size() >= MAX_CHAVES) {
+            limparAntigos();
+            if (contadores.size() >= MAX_CHAVES) {
+                return false;
+            }
+        }
         long janela = System.currentTimeMillis() / JANELA_MS;
         Contador c = contadores.compute(chave,
                 (k, atual) -> (atual == null || atual.janela != janela) ? new Contador(janela) : atual);

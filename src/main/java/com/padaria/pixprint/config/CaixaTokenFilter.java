@@ -29,7 +29,8 @@ public class CaixaTokenFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = SecurityHeaderFilter.caminhoRelativo(request);
         boolean rotaCaixa = path.equals("/api/caixa") || path.startsWith("/api/caixa/");
-        return !rotaCaixa || path.equals("/api/caixa/login");
+        boolean rotaLogin = path.equals("/api/caixa/login") || path.equals("/api/caixa/login/");
+        return !rotaCaixa || rotaLogin;
     }
 
     @Override
