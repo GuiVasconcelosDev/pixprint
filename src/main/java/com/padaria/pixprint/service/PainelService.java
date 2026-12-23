@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,29 +25,47 @@ import com.padaria.pixprint.repository.PedidoRepository;
 @Service
 public class PainelService {
 
-    private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Fortaleza");
     private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("HH:mm");
-    private static final List<StatusPedido> STATUS_PAGOS = List.of(
-            StatusPedido.PAGO, StatusPedido.IMPRESSO, StatusPedido.ERRO_IMPRESSAO, StatusPedido.RETIRADA);
     private static final int QTD_ULTIMOS = 8;
+    private static final long MINUTOS_IMPRESSAO_TRAVADA = 2L;
 
     private final PedidoRepository repository;
+    private ZoneId fusoPadaria = ZoneId.of("America/Fortaleza");
 
     public PainelService(PedidoRepository repository) {
         this.repository = repository;
     }
 
+    @Value("${padaria.fuso:America/Fortaleza}")
+    public void setFusoPadaria(String fuso) {
+        this.fusoPadaria = ZoneId.of(fuso);
+    }
+
     @Transactional(readOnly = true)
     public PainelResponse gerar(LocalDate dia) {
-        OffsetDateTime inicio = dia.atStartOfDay(FUSO_PADARIA).toOffsetDateTime();
-        OffsetDateTime fimExclusivo = dia.plusDays(1).atStartOfDay(FUSO_PADARIA).toOffsetDateTime();
+        OffsetDateTime inicio = dia.atStartOfDay(fusoPadaria).toOffsetDateTime();
+        OffsetDateTime fimExclusivo = dia.plusDays(1).atStartOfDay(fusoPadaria).toOffsetDateTime();
         List<Pedido> pedidos = repository
                 .findByStatusInAndPagoEmGreaterThanEqualAndPagoEmLessThanOrderByPagoEmDesc(
-                        STATUS_PAGOS, inicio, fimExclusivo);
-        return montar(dia, pedidos);
+                        StatusPedido.STATUS_PAGOS, inicio, fimExclusivo);
+
+        long errosImpressao = repository.countByStatusAndPagoEmGreaterThanEqualAndPagoEmLessThan(
+                StatusPedido.ERRO_IMPRESSAO, inicio, fimExclusivo);
+        long travadosImpressao = repository
+                .countByStatusAndImpressaoIniciadaEmLessThanAndPagoEmGreaterThanEqualAndPagoEmLessThan(
+                        StatusPedido.IMPRIMINDO,
+                        OffsetDateTime.now().minusMinutes(MINUTOS_IMPRESSAO_TRAVADA),
+                        inicio,
+                        fimExclusivo);
+
+        return montar(dia, pedidos, errosImpressao, travadosImpressao);
     }
 
     PainelResponse montar(LocalDate dia, List<Pedido> pedidos) {
+        return montar(dia, pedidos, 0L, 0L);
+    }
+
+    PainelResponse montar(LocalDate dia, List<Pedido> pedidos, long errosImpressao, long travadosImpressao) {
         BigDecimal totalPix = BigDecimal.ZERO;
         BigDecimal totalDinheiro = BigDecimal.ZERO;
         int qtdPix = 0;
@@ -62,8 +81,9 @@ public class PainelService {
                 totalPix = totalPix.add(p.getValor());
                 qtdPix++;
             }
-            int hora = p.getPagoEm().atZoneSameInstant(FUSO_PADARIA).getHour();
-            BigDecimal[] acc = porHoraMap.computeIfAbsent(hora, h -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+            int hora = p.getPagoEm().atZoneSameInstant(fusoPadaria).getHour();
+            BigDecimal[] acc = porHoraMap.computeIfAbsent(
+                    hora, h -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
             int idx = dinheiro ? 1 : 0;
             acc[idx] = acc[idx].add(p.getValor());
         }
@@ -87,7 +107,8 @@ public class PainelService {
         List<UltimoPagamento> ultimos = pedidos.stream()
                 .limit(QTD_ULTIMOS)
                 .map(p -> new UltimoPagamento(
-                        p.getPagoEm().atZoneSameInstant(FUSO_PADARIA).format(HORA),
+                        p.getPagoEm().atZoneSameInstant(fusoPadaria).format(HORA),
+                        p.getTxid(),
                         p.getCodigoFicha(),
                         p.getValor(),
                         p.getFormaPagamento(),
@@ -96,6 +117,6 @@ public class PainelService {
                 .toList();
 
         return new PainelResponse(dia, totalPix, totalDinheiro, total, atendimentos,
-                qtdPix, qtdDinheiro, ticketMedio, porHora, ultimos);
+                qtdPix, qtdDinheiro, ticketMedio, errosImpressao, travadosImpressao, porHora, ultimos);
     }
 }

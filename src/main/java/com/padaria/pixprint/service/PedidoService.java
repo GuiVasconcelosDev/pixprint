@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -29,7 +30,11 @@ public class PedidoService {
     private static final Pattern ID_PIX = Pattern.compile("^[A-Za-z0-9._-]{1,100}$");
     private static final Pattern VALOR_PIX = Pattern.compile("^\\d{1,10}(\\.\\d{1,2})?$");
 
+    private static final BigDecimal VALOR_MINIMO_PIX = new BigDecimal("0.50");
+    private static final BigDecimal VALOR_MAXIMO_PIX = new BigDecimal("50000.00");
     private static final BigDecimal VALOR_MAXIMO_DINHEIRO = new BigDecimal("5000.00");
+
+    public record ResultadoVendaDinheiro(Pedido pedido, boolean reutilizada) {}
 
     private final PedidoRepository pedidoRepository;
     private final ImpressaoService impressaoService;
@@ -63,11 +68,21 @@ public class PedidoService {
         if (pixGatewayService == null) {
             throw new IllegalStateException("Geração dinâmica de Pix desativada. Utilize o QR Code fixo do balcão.");
         }
+        if (valor == null || valor.compareTo(VALOR_MINIMO_PIX) < 0) {
+            throw new IllegalArgumentException("Valor mínimo de R$ 0,50.");
+        }
+        if (valor.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException("Use no máximo 2 casas decimais.");
+        }
+        if (valor.compareTo(VALOR_MAXIMO_PIX) > 0) {
+            throw new IllegalArgumentException("Valor acima do limite permitido.");
+        }
 
-        CobrancaPixDto cobranca = pixGatewayService.gerarCobranca(valor);
+        BigDecimal valorFinal = valor.setScale(2, RoundingMode.UNNECESSARY);
+        CobrancaPixDto cobranca = pixGatewayService.gerarCobranca(valorFinal);
 
         Pedido pedido = new Pedido();
-        pedido.setValor(valor);
+        pedido.setValor(valorFinal);
         pedido.setTxid(cobranca.txid());
         pedido.setFormaPagamento(FormaPagamento.PIX);
         pedido.setStatus(StatusPedido.PENDENTE);
@@ -80,8 +95,7 @@ public class PedidoService {
                 salvo.getValor(),
                 salvo.getTxid(),
                 cobranca.qrCodeCopiaECola(),
-                salvo.getStatus()
-        );
+                salvo.getStatus());
     }
 
     public void processarPixRecebido(PixWebHookPayload.PixItem item) {
@@ -110,7 +124,7 @@ public class PedidoService {
                 ? NomePagadorUtils.abreviar(item.pagador().nome())
                 : null;
 
-        // Transação 1: grava e faz flush antes de acionar a impressora
+        // Transação 1: grava e já reserva como IMPRIMINDO antes de acionar a impressora
         Pedido pedido = transactionTemplate.execute(status -> {
             if (pedidoRepository.existsByEndToEndId(item.endToEndId())) {
                 log.warn("Pix {} já processado anteriormente; ignorado.", item.endToEndId());
@@ -142,9 +156,11 @@ public class PedidoService {
             if (nomePagador != null) {
                 p.setNomePagador(nomePagador);
             }
+            OffsetDateTime agora = OffsetDateTime.now();
             p.setEndToEndId(item.endToEndId());
-            p.setPagoEm(item.horario() != null ? item.horario() : OffsetDateTime.now());
-            p.setStatus(StatusPedido.PAGO);
+            p.setPagoEm(item.horario() != null ? item.horario() : agora);
+            p.setStatus(StatusPedido.IMPRIMINDO);
+            p.setImpressaoIniciadaEm(agora);
             return pedidoRepository.saveAndFlush(p);
         });
 
@@ -157,20 +173,25 @@ public class PedidoService {
             impressaoService.imprimirFichaPao(pedido, false);
             pedido.setStatus(StatusPedido.IMPRESSO);
             pedido.setImpressoEm(OffsetDateTime.now());
+            pedido.setImpressaoIniciadaEm(null);
         } catch (Exception e) {
             pedido.setStatus(StatusPedido.ERRO_IMPRESSAO);
+            pedido.setImpressaoIniciadaEm(null);
             log.error("Pix pago, mas falhou ao imprimir a ficha {}: {}", pedido.getCodigoFicha(), e.getMessage());
         }
 
-        // Transação 2: atualiza o status sem sobrescrever baixa concorrente
+        // Transação 2: erro aqui não deve devolver 500 ao Sicredi (pagamento já está salvo)
         try {
             transactionTemplate.executeWithoutResult(status -> pedidoRepository.save(pedido));
         } catch (OptimisticLockingFailureException e) {
             log.warn("Status da ficha {} já foi alterado por outro operador durante a impressão.",
                     pedido.getCodigoFicha());
+        } catch (Exception e) {
+            log.error("Falha ao atualizar status final da ficha {} (ficou em IMPRIMINDO): {}",
+                    pedido.getCodigoFicha(), e.getMessage());
         }
 
-        // Gancho opcional (ex.: Sicredi) para enriquecer nome_pagador fora do fluxo crítico
+        // Gancho assíncrono (Sicredi) para enriquecer nome_pagador fora do fluxo crítico
         if (pedido.getNomePagador() == null && consultaPagadorPixService != null) {
             try {
                 consultaPagadorPixService.enriquecerNomePagadorAsync(pedido.getId(), pedido.getEndToEndId());
@@ -182,6 +203,10 @@ public class PedidoService {
     }
 
     public Pedido registrarVendaDinheiro(BigDecimal valor) {
+        return registrarVendaDinheiroComIdempotencia(valor, null).pedido();
+    }
+
+    public ResultadoVendaDinheiro registrarVendaDinheiroComIdempotencia(BigDecimal valor, String chaveIdempotencia) {
         if (valor == null || valor.signum() <= 0) {
             throw new IllegalArgumentException("Informe um valor maior que zero.");
         }
@@ -191,36 +216,79 @@ public class PedidoService {
         if (valor.compareTo(VALOR_MAXIMO_DINHEIRO) > 0) {
             throw new IllegalArgumentException("Valor acima do limite de R$ 5.000,00.");
         }
-        BigDecimal valorFinal = valor.setScale(2, RoundingMode.UNNECESSARY);
 
-        Pedido pedido = transactionTemplate.execute(status -> {
-            OffsetDateTime agora = OffsetDateTime.now();
-            Pedido p = new Pedido();
-            p.setFormaPagamento(FormaPagamento.DINHEIRO);
-            p.setValor(valorFinal);
-            p.setTxid("DIN" + UUID.randomUUID().toString().replace("-", ""));
-            p.setCriadoEm(agora);
-            p.setPagoEm(agora);
-            p.setStatus(StatusPedido.PAGO);
-            return pedidoRepository.saveAndFlush(p);
-        });
+        String chaveLimpa = null;
+        if (chaveIdempotencia != null && !chaveIdempotencia.isBlank()) {
+            chaveLimpa = chaveIdempotencia.trim();
+            if (!ID_PIX.matcher(chaveLimpa).matches()) {
+                throw new IllegalArgumentException("Cabeçalho Idempotency-Key inválido.");
+            }
+            var existente = pedidoRepository.findByChaveIdempotencia(chaveLimpa);
+            if (existente.isPresent()) {
+                validarMesmoValor(existente.get(), valor.setScale(2, RoundingMode.UNNECESSARY));
+                return new ResultadoVendaDinheiro(existente.get(), true);
+            }
+        }
+
+        BigDecimal valorFinal = valor.setScale(2, RoundingMode.UNNECESSARY);
+        String chaveFinal = chaveLimpa;
+
+        Pedido pedido;
+        try {
+            pedido = transactionTemplate.execute(status -> {
+                OffsetDateTime agora = OffsetDateTime.now();
+                Pedido p = new Pedido();
+                p.setFormaPagamento(FormaPagamento.DINHEIRO);
+                p.setValor(valorFinal);
+                p.setTxid("DIN" + UUID.randomUUID().toString().replace("-", ""));
+                p.setChaveIdempotencia(chaveFinal);
+                p.setCriadoEm(agora);
+                p.setPagoEm(agora);
+                p.setStatus(StatusPedido.IMPRIMINDO);
+                p.setImpressaoIniciadaEm(agora);
+                return pedidoRepository.saveAndFlush(p);
+            });
+        } catch (DataIntegrityViolationException e) {
+            if (chaveFinal != null) {
+                Pedido existente = pedidoRepository.findByChaveIdempotencia(chaveFinal)
+                        .orElseThrow(() -> e);
+                validarMesmoValor(existente, valorFinal);
+                return new ResultadoVendaDinheiro(existente, true);
+            }
+            throw e;
+        }
 
         try {
             impressaoService.imprimirFichaPao(pedido, false);
             pedido.setStatus(StatusPedido.IMPRESSO);
             pedido.setImpressoEm(OffsetDateTime.now());
+            pedido.setImpressaoIniciadaEm(null);
         } catch (Exception e) {
             pedido.setStatus(StatusPedido.ERRO_IMPRESSAO);
+            pedido.setImpressaoIniciadaEm(null);
             log.error("Venda em dinheiro registrada, mas falhou ao imprimir ficha {}: {}",
                     pedido.getCodigoFicha(), e.getMessage());
         }
 
         try {
-            return transactionTemplate.execute(status -> pedidoRepository.save(pedido));
+            Pedido salvo = transactionTemplate.execute(status -> pedidoRepository.save(pedido));
+            return new ResultadoVendaDinheiro(salvo, false);
         } catch (OptimisticLockingFailureException e) {
             log.warn("Status da ficha {} já foi alterado por outro operador durante a impressão.",
                     pedido.getCodigoFicha());
-            return pedido;
+            Pedido atual = pedidoRepository.findById(pedido.getId()).orElse(pedido);
+            return new ResultadoVendaDinheiro(atual, false);
+        } catch (Exception e) {
+            log.error("Falha ao atualizar status final da venda em dinheiro {} (ficou em IMPRIMINDO): {}",
+                    pedido.getCodigoFicha(), e.getMessage());
+            Pedido atual = pedidoRepository.findById(pedido.getId()).orElse(pedido);
+            return new ResultadoVendaDinheiro(atual, false);
+        }
+    }
+
+    private void validarMesmoValor(Pedido existente, BigDecimal valorSolicitado) {
+        if (existente.getValor().compareTo(valorSolicitado) != 0) {
+            throw new IllegalStateException("Chave de idempotência já utilizada com outro valor.");
         }
     }
 }
