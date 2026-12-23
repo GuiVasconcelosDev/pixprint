@@ -4,7 +4,7 @@ spring:
   config:
     import: optional:file:.env[.properties]
   datasource:
-    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/padaria_pix}
+    url: ${POSTGRES_URL:jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:padaria_pix}}
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
     driver-class-name: org.postgresql.Driver
@@ -26,9 +26,13 @@ spring:
 
 impressora:
   porta: ${IMPRESSORA_PORTA:/dev/usb/lp0}
+  largura-colunas: ${IMPRESSORA_LARGURA_COLUNAS:32}
+  charset: ${IMPRESSORA_CHARSET:IBM860}
+  tem-guilhotina: ${IMPRESSORA_TEM_GUILHOTINA:false}
+  feed-corte: ${IMPRESSORA_FEED_CORTE:3}
+  timeout-segundos: ${IMPRESSORA_TIMEOUT_SEGUNDOS:15}
   reimpressao-intervalo-ms: 15000
   reimpressao-janela-minutos: ${IMPRESSORA_REIMPRESSAO_JANELA_MIN:120}
-  feed-corte: ${IMPRESSORA_FEED_CORTE:1}
 
 pix:
   gateway: ${PIX_GATEWAY:disabled}
@@ -37,9 +41,11 @@ pix:
 caixa:
   usuario: ${CAIXA_USUARIO}
   senha: ${CAIXA_SENHA}
+  max-sessoes: ${CAIXA_MAX_SESSOES:50}
 
 padaria:
   nome: ${PADARIA_NOME:PADARIA KI-PAO}
+  fuso: ${PADARIA_FUSO:America/Fortaleza}
 
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}

@@ -8,6 +8,29 @@ permissions:
 jobs:
   testes:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: padaria_pix
+          POSTGRES_USER: padaria
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U padaria -d padaria_pix"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: padaria_pix
+      POSTGRES_USER: padaria
+      POSTGRES_PASSWORD: ci_test_password
+      PIX_WEBHOOK_SECRET: ci_test_secret_12345
+      CAIXA_USUARIO: gerente
+      CAIXA_SENHA: ci_test_caixa_password
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -15,5 +38,4 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-      # Testes que não precisam de banco. O teste de contexto completo roda localmente com o Postgres.
-      - run: mvn -B -ntp "-Dtest=!PixprintApplicationTests" test
+      - run: mvn -B -ntp test
