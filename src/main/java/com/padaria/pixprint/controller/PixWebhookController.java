@@ -3,6 +3,7 @@ package com.padaria.pixprint.controller;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,7 +28,8 @@ public class PixWebhookController {
     }
 
     @PostMapping({"/pix", "/{segredo}/pix"})
-    public ResponseEntity<Void> receberPix(@RequestBody PixWebHookPayload payload) {
+    public ResponseEntity<Void> receberPix(@RequestBody(required = false) PixWebHookPayload payload) {
+        // Permite POST vazio de validação do PSP/Sicredi retornando 200 OK
         if (payload == null || payload.pix() == null) {
             return ResponseEntity.ok().build();
         }
@@ -47,6 +49,9 @@ public class PixWebhookController {
                 pedidoService.processarPixRecebido(item);
             } catch (DataIntegrityViolationException e) {
                 log.info("Pix duplicado ignorado: endToEndId={}", e2eLog);
+            } catch (OptimisticLockingFailureException e) {
+                // Concorrência em pedido já atualizado: responder 200 evita loop de retry do Sicredi
+                log.warn("Conflito concorrente ao processar Pix endToEndId={}; ignorado.", e2eLog);
             } catch (IllegalArgumentException e) {
                 log.warn("Pix ignorado por dados inválidos: endToEndId={} motivo={}", e2eLog, e.getMessage());
             } catch (Exception e) {
