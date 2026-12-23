@@ -32,6 +32,9 @@ public class Pedido {
     @Column(unique = true)
     private String endToEndId;
 
+    @Column(name = "chave_idempotencia", unique = true, length = 100)
+    private String chaveIdempotencia;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private StatusPedido status = StatusPedido.PENDENTE;
@@ -49,21 +52,35 @@ public class Pedido {
 
     private OffsetDateTime criadoEm = OffsetDateTime.now();
     private OffsetDateTime pagoEm;
+
+    @Column(name = "impressao_iniciada_em")
+    private OffsetDateTime impressaoIniciadaEm;
+
     private OffsetDateTime impressoEm;
     private OffsetDateTime retiradoEm;
     private OffsetDateTime reimpressoEm;
     private String reimpressoPor;
+
+    @Column(name = "cancelado_em")
+    private OffsetDateTime canceladoEm;
+
+    @Column(name = "cancelado_por", length = 100)
+    private String canceladoPor;
+
+    @Column(name = "motivo_cancelamento", length = 255)
+    private String motivoCancelamento;
 
     public String getReferencia() {
         return (endToEndId != null && !endToEndId.isBlank()) ? endToEndId : txid;
     }
 
     public String getCodigoFicha() {
-    String ref = getReferencia();
-    if (ref == null) return "";
-    String curta = ref.length() > 8 ? ref.substring(ref.length() - 8) : ref;
-    return curta.toUpperCase(Locale.ROOT);
-}
+        String ref = getReferencia();
+        if (ref == null) return "";
+        String curta = ref.length() > 8 ? ref.substring(ref.length() - 8) : ref;
+        return curta.toUpperCase(Locale.ROOT);
+    }
+
     public UUID getId() {
         return id;
     }
@@ -92,6 +109,14 @@ public class Pedido {
         this.endToEndId = endToEndId;
     }
 
+    public String getChaveIdempotencia() {
+        return chaveIdempotencia;
+    }
+
+    public void setChaveIdempotencia(String chaveIdempotencia) {
+        this.chaveIdempotencia = chaveIdempotencia;
+    }
+
     public StatusPedido getStatus() {
         return status;
     }
@@ -114,6 +139,14 @@ public class Pedido {
 
     public void setPagoEm(OffsetDateTime pagoEm) {
         this.pagoEm = pagoEm;
+    }
+
+    public OffsetDateTime getImpressaoIniciadaEm() {
+        return impressaoIniciadaEm;
+    }
+
+    public void setImpressaoIniciadaEm(OffsetDateTime impressaoIniciadaEm) {
+        this.impressaoIniciadaEm = impressaoIniciadaEm;
     }
 
     public OffsetDateTime getImpressoEm() {
@@ -148,13 +181,13 @@ public class Pedido {
         this.reimpressoPor = reimpressoPor;
     }
 
-	public FormaPagamento getFormaPagamento() {
-		return formaPagamento;
-	}
+    public FormaPagamento getFormaPagamento() {
+        return formaPagamento;
+    }
 
-	public void setFormaPagamento(FormaPagamento formaPagamento) {
-		this.formaPagamento = formaPagamento;
-	}
+    public void setFormaPagamento(FormaPagamento formaPagamento) {
+        this.formaPagamento = formaPagamento;
+    }
 
     public Long getVersion() {
         return versao;
@@ -166,5 +199,29 @@ public class Pedido {
 
     public void setNomePagador(String nomePagador) {
         this.nomePagador = nomePagador;
+    }
+
+    public OffsetDateTime getCanceladoEm() {
+        return canceladoEm;
+    }
+
+    public void setCanceladoEm(OffsetDateTime canceladoEm) {
+        this.canceladoEm = canceladoEm;
+    }
+
+    public String getCanceladoPor() {
+        return canceladoPor;
+    }
+
+    public void setCanceladoPor(String canceladoPor) {
+        this.canceladoPor = canceladoPor;
+    }
+
+    public String getMotivoCancelamento() {
+        return motivoCancelamento;
+    }
+
+    public void setMotivoCancelamento(String motivoCancelamento) {
+        this.motivoCancelamento = motivoCancelamento;
     }
 }
