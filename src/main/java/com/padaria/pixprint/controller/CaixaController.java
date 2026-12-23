@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.padaria.pixprint.audit.AuditoriaService;
+import com.padaria.pixprint.dto.CancelarPedidoRequest;
 import com.padaria.pixprint.dto.FechamentoCaixaResponse;
 import com.padaria.pixprint.dto.ItemCaixaResponse;
 import com.padaria.pixprint.dto.PainelResponse;
@@ -30,14 +32,15 @@ import com.padaria.pixprint.service.PainelService;
 import com.padaria.pixprint.service.PedidoService;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/caixa")
 public class CaixaController {
 
     private static final Logger log = LoggerFactory.getLogger(CaixaController.class);
-    private static final ZoneId FUSO_PADARIA = ZoneId.of("America/Fortaleza");
     private static final Pattern TXID = Pattern.compile("^[A-Za-z0-9._-]{1,100}$");
+    private static final long MINUTOS_IMPRESSAO_TRAVADA = 2L;
 
     private final PedidoRepository repository;
     private final PedidoService pedidoService;
@@ -45,6 +48,9 @@ public class CaixaController {
     private final ImpressaoService impressaoService;
     private final CaixaAuthController authController;
     private final AuditoriaService auditoria;
+
+    @Value("${padaria.fuso:America/Fortaleza}")
+    private String fusoPadaria = "America/Fortaleza";
 
     public CaixaController(
             PedidoRepository repository,
@@ -81,49 +87,50 @@ public class CaixaController {
             return ResponseEntity.badRequest()
                     .body(Map.of("erro", "Não é possível imprimir uma ficha ainda não paga."));
         }
-
         if (pedido.getStatus() == StatusPedido.RETIRADA) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("erro", "Esta ficha já foi retirada no balcão e não pode ser reimpressa."));
         }
+        if (pedido.getStatus() == StatusPedido.CANCELADO) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Esta ficha foi cancelada e não pode ser reimpressa."));
+        }
+
+        OffsetDateTime agora = OffsetDateTime.now();
+        int reservado;
+        if (pedido.getStatus() == StatusPedido.IMPRIMINDO) {
+            reservado = repository.reassumirImpressaoTravada(
+                    pedido.getId(), agora.minusMinutes(MINUTOS_IMPRESSAO_TRAVADA), agora);
+        } else {
+            reservado = repository.reservarParaImpressao(
+                    pedido.getId(),
+                    List.of(StatusPedido.PAGO, StatusPedido.IMPRESSO, StatusPedido.ERRO_IMPRESSAO),
+                    agora);
+        }
+
+        if (reservado == 0) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Esta ficha já está em impressão ou foi alterada por outro operador."));
+        }
+
+        Pedido atualizado = repository.findById(pedido.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado."));
 
         String operador = authController.getUsuarioDaSessao(token);
-        OffsetDateTime agora = OffsetDateTime.now();
+        String operadorSeguro = operador != null ? operador : "desconhecido";
 
-        boolean impresso;
         try {
-            impressaoService.imprimirFichaPao(pedido, true);
-            impresso = true;
+            impressaoService.imprimirFichaPao(atualizado, true);
         } catch (Exception e) {
-            log.error("Falha ao reimprimir a ficha {}: {}", pedido.getCodigoFicha(), e.getMessage());
-            impresso = false;
-        }
-
-        if (impresso) {
-            pedido.setStatus(StatusPedido.IMPRESSO);
-            if (pedido.getImpressoEm() == null) {
-                pedido.setImpressoEm(agora);
-            }
-            pedido.setReimpressoEm(agora);
-            pedido.setReimpressoPor(operador != null ? operador : "desconhecido");
-        } else {
-            pedido.setStatus(StatusPedido.ERRO_IMPRESSAO);
-        }
-
-        try {
-            repository.save(pedido);
-        } catch (OptimisticLockingFailureException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("erro", "Este pedido foi alterado simultaneamente por outro operador. Atualize a tela."));
-        }
-
-        if (!impresso) {
+            repository.marcarErroImpressao(atualizado.getId());
+            log.error("Falha ao reimprimir a ficha {}: {}", atualizado.getCodigoFicha(), e.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("erro", "Falha ao imprimir. Verifique a impressora."));
         }
 
-        auditoria.registrar(operador, "REIMPRESSAO", pedido.getCodigoFicha(),
-                "valor " + pedido.getValor(), request.getRemoteAddr());
+        repository.concluirReimpressao(atualizado.getId(), OffsetDateTime.now(), operadorSeguro);
+        auditoria.registrar(operadorSeguro, "REIMPRESSAO", atualizado.getCodigoFicha(),
+                "valor " + atualizado.getValor(), request.getRemoteAddr());
         return ResponseEntity.ok(Map.of("mensagem", "2ª via reimpressa com sucesso."));
     }
 
@@ -141,7 +148,10 @@ public class CaixaController {
             return ResponseEntity.badRequest()
                     .body(Map.of("erro", "Não é possível dar baixa em pedido não pago."));
         }
-
+        if (pedido.getStatus() == StatusPedido.CANCELADO) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Esta ficha foi cancelada."));
+        }
         if (pedido.getStatus() == StatusPedido.RETIRADA) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("erro", "Ficha já baixada anteriormente."));
@@ -149,6 +159,7 @@ public class CaixaController {
 
         pedido.setStatus(StatusPedido.RETIRADA);
         pedido.setRetiradoEm(OffsetDateTime.now());
+        pedido.setImpressaoIniciadaEm(null);
 
         try {
             repository.save(pedido);
@@ -163,25 +174,64 @@ public class CaixaController {
         return ResponseEntity.ok(Map.of("mensagem", "Retirada confirmada."));
     }
 
+    @PostMapping("/cancelar/{txid}")
+    public ResponseEntity<?> cancelarPedido(
+            @PathVariable String txid,
+            @RequestBody @Valid CancelarPedidoRequest body,
+            @RequestHeader("X-Caixa-Token") String token,
+            HttpServletRequest request) {
+
+        validarTxid(txid);
+        Pedido pedido = repository.findByTxid(txid)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado."));
+
+        if (pedido.getStatus() == StatusPedido.RETIRADA) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Não é possível cancelar uma ficha já retirada."));
+        }
+        if (pedido.getStatus() == StatusPedido.CANCELADO) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Ficha já está cancelada."));
+        }
+        if (pedido.getStatus() == StatusPedido.IMPRIMINDO) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Ficha está em impressão no momento. Aguarde antes de cancelar."));
+        }
+
+        String operador = authController.getUsuarioDaSessao(token);
+        String operadorSeguro = operador != null ? operador : "desconhecido";
+        String motivoLimpo = AuditoriaService.limpar(body.motivo().trim(), 255);
+
+        pedido.setStatus(StatusPedido.CANCELADO);
+        pedido.setCanceladoEm(OffsetDateTime.now());
+        pedido.setCanceladoPor(operadorSeguro);
+        pedido.setMotivoCancelamento(motivoLimpo);
+
+        try {
+            repository.save(pedido);
+        } catch (OptimisticLockingFailureException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "Este pedido foi alterado por outro operador. Atualize a tela."));
+        }
+
+        auditoria.registrar(operadorSeguro, "CANCELAMENTO", pedido.getCodigoFicha(),
+                "valor " + pedido.getValor() + " motivo=" + motivoLimpo, request.getRemoteAddr());
+        return ResponseEntity.ok(Map.of("mensagem", "Ficha cancelada com sucesso."));
+    }
+
     @GetMapping("/fechamento")
     public ResponseEntity<FechamentoCaixaResponse> fecharCaixa(
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data) {
 
-        LocalDate diaConsulta = (data != null) ? data : LocalDate.now(FUSO_PADARIA);
-        OffsetDateTime inicioDia = diaConsulta.atStartOfDay(FUSO_PADARIA).toOffsetDateTime();
-        OffsetDateTime fimExclusivo = diaConsulta.plusDays(1).atStartOfDay(FUSO_PADARIA).toOffsetDateTime();
-
-        List<StatusPedido> statuses = List.of(
-                StatusPedido.PAGO,
-                StatusPedido.IMPRESSO,
-                StatusPedido.ERRO_IMPRESSAO,
-                StatusPedido.RETIRADA
-        );
+        ZoneId fuso = ZoneId.of(fusoPadaria);
+        LocalDate diaConsulta = (data != null) ? data : LocalDate.now(fuso);
+        OffsetDateTime inicioDia = diaConsulta.atStartOfDay(fuso).toOffsetDateTime();
+        OffsetDateTime fimExclusivo = diaConsulta.plusDays(1).atStartOfDay(fuso).toOffsetDateTime();
 
         List<Pedido> pedidosPagos = repository
                 .findByStatusInAndPagoEmGreaterThanEqualAndPagoEmLessThanOrderByPagoEmDesc(
-                        statuses, inicioDia, fimExclusivo);
+                        StatusPedido.STATUS_PAGOS, inicioDia, fimExclusivo);
 
         BigDecimal totalVendido = pedidosPagos.stream()
                 .map(Pedido::getValor)
@@ -196,32 +246,43 @@ public class CaixaController {
                         p.getValor(),
                         p.getStatus(),
                         p.getPagoEm(),
-                        p.getImpressoEm()
-                ))
+                        p.getImpressoEm()))
                 .toList();
 
         return ResponseEntity.ok(new FechamentoCaixaResponse(
                 diaConsulta,
                 itens.size(),
                 totalVendido,
-                itens
-        ));
+                itens));
     }
 
     @PostMapping("/dinheiro")
     public ResponseEntity<?> registrarVendaDinheiro(
             @RequestBody VendaDinheiroRequest requisicao,
             @RequestHeader("X-Caixa-Token") String token,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             HttpServletRequest request) {
         try {
-            Pedido pedido = pedidoService.registrarVendaDinheiro(requisicao == null ? null : requisicao.valor());
-            auditoria.registrar(authController.getUsuarioDaSessao(token), "VENDA_DINHEIRO", pedido.getCodigoFicha(),
-                    "valor " + pedido.getValor(), request.getRemoteAddr());
-            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+            var resultado = pedidoService.registrarVendaDinheiroComIdempotencia(
+                    requisicao == null ? null : requisicao.valor(),
+                    idempotencyKey);
+            Pedido pedido = resultado.pedido();
+
+            if (!resultado.reutilizada()) {
+                auditoria.registrar(authController.getUsuarioDaSessao(token), "VENDA_DINHEIRO", pedido.getCodigoFicha(),
+                        "valor " + pedido.getValor(), request.getRemoteAddr());
+            }
+
+            HttpStatus statusHttp = resultado.reutilizada() ? HttpStatus.OK : HttpStatus.CREATED;
+            return ResponseEntity.status(statusHttp).body(Map.of(
+                    "txid", pedido.getTxid(),
                     "codigoFicha", pedido.getCodigoFicha(),
-                    "status", pedido.getStatus().name()));
+                    "status", pedido.getStatus().name(),
+                    "duplicada", resultado.reutilizada()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("erro", e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("erro", e.getMessage()));
         }
     }
 
@@ -229,7 +290,7 @@ public class CaixaController {
     public ResponseEntity<PainelResponse> painel(
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data) {
-        LocalDate dia = (data != null) ? data : LocalDate.now(FUSO_PADARIA);
+        LocalDate dia = (data != null) ? data : LocalDate.now(ZoneId.of(fusoPadaria));
         return ResponseEntity.ok(painelService.gerar(dia));
     }
 }
