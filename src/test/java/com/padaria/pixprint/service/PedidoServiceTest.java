@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -129,5 +130,39 @@ class PedidoServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E7", null, "1e9")));
         assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E8", null, "-5.00")));
         assertThrows(IllegalArgumentException.class, () -> service.processarPixRecebido(item("E9", null, "5.001")));
+    }
+
+    @Test
+    void valorDivergenteEmPedidoPendenteLancaErroENaoImprime() {
+        Pedido pendente = new Pedido();
+        pendente.setTxid("TX100");
+        pendente.setValor(new BigDecimal("20.00"));
+        pendente.setStatus(StatusPedido.PENDENTE);
+        ReflectionTestUtils.setField(pendente, "id", java.util.UUID.randomUUID());
+
+        when(repo.findByTxid("TX100")).thenReturn(java.util.Optional.of(pendente));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.processarPixRecebido(item("E100", "TX100", "15.00")));
+        verify(impressao, never()).imprimirFichaPao(any(Pedido.class), anyBoolean());
+    }
+
+    @Test
+    void vendaEmDinheiroComMesmaIdempotencyKeyNaoReimprime() {
+        Pedido existente = new Pedido();
+        existente.setTxid("DIN_EXISTENTE");
+        existente.setValor(new BigDecimal("12.50"));
+        existente.setFormaPagamento(FormaPagamento.DINHEIRO);
+        existente.setStatus(StatusPedido.IMPRESSO);
+
+        when(repo.findByChaveIdempotencia("req-123")).thenReturn(java.util.Optional.of(existente));
+
+        var resultado = service.registrarVendaDinheiroComIdempotencia(new BigDecimal("12.50"), "req-123");
+
+        assertTrue(resultado.reutilizada());
+        assertEquals("DIN_EXISTENTE", resultado.pedido().getTxid());
+        verify(impressao, never()).imprimirFichaPao(any(Pedido.class), anyBoolean());
+        assertThrows(IllegalStateException.class,
+                () -> service.registrarVendaDinheiroComIdempotencia(new BigDecimal("99.00"), "req-123"));
     }
 }

@@ -1,13 +1,18 @@
 package com.padaria.pixprint;
 
-import com.padaria.pixprint.controller.DevSimulacaoController;
-import com.padaria.pixprint.service.MockPixGatewayService;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import com.padaria.pixprint.controller.DevSimulacaoController;
+import com.padaria.pixprint.repository.PedidoRepository;
+import com.padaria.pixprint.service.MockPixGatewayService;
+import com.padaria.pixprint.service.PedidoService;
 
 class DevSimulationConfigurationTests {
 
@@ -36,5 +41,14 @@ class DevSimulationConfigurationTests {
     @Configuration(proxyBeanMethods = false)
     @Import({DevSimulacaoController.class, MockPixGatewayService.class})
     static class DevSimulationConfiguration {
+        @Bean
+        PedidoRepository pedidoRepository() {
+            return mock(PedidoRepository.class);
+        }
+
+        @Bean
+        PedidoService pedidoService() {
+            return mock(PedidoService.class);
+        }
     }
 }
