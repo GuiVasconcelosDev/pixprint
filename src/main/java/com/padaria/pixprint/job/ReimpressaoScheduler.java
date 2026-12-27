@@ -54,7 +54,7 @@ public class ReimpressaoScheduler {
         log.info("Encontrado(s) {} pedido(s) aguardando reimpressão.", pendentes.size());
 
         for (Pedido pendente : pendentes) {
-            // Reserva atômica ANTES de enviar bytes para impedir 2 fichas físicas simultâneas
+            
             int reservado = repository.reservarParaImpressao(
                     pendente.getId(), List.of(StatusPedido.ERRO_IMPRESSAO), OffsetDateTime.now());
             if (reservado == 0) {
