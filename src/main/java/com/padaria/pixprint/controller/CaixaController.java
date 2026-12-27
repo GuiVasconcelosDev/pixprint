@@ -21,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.padaria.pixprint.audit.AuditoriaService;
 import com.padaria.pixprint.dto.CancelarPedidoRequest;
 import com.padaria.pixprint.dto.FechamentoCaixaResponse;
+import com.padaria.pixprint.dto.FilaCaixaResponse;
 import com.padaria.pixprint.dto.ItemCaixaResponse;
 import com.padaria.pixprint.dto.PainelResponse;
 import com.padaria.pixprint.dto.VendaDinheiroRequest;
@@ -168,7 +169,9 @@ public class CaixaController {
                     .body(Map.of("erro", "Ficha já baixada ou alterada por outro operador."));
         }
 
-        auditoria.registrar(authController.getUsuarioDaSessao(token), "BAIXA", pedido.getCodigoFicha(),
+        String operador = authController.getUsuarioDaSessao(token);
+        String operadorSeguro = operador != null ? operador : "desconhecido";
+        auditoria.registrar(operadorSeguro, "BAIXA", pedido.getCodigoFicha(),
                 "valor " + pedido.getValor(), request.getRemoteAddr());
 
         return ResponseEntity.ok(Map.of("mensagem", "Retirada confirmada."));
@@ -269,7 +272,9 @@ public class CaixaController {
             Pedido pedido = resultado.pedido();
 
             if (!resultado.reutilizada()) {
-                auditoria.registrar(authController.getUsuarioDaSessao(token), "VENDA_DINHEIRO", pedido.getCodigoFicha(),
+                String operador = authController.getUsuarioDaSessao(token);
+                String operadorSeguro = operador != null ? operador : "desconhecido";
+                auditoria.registrar(operadorSeguro, "VENDA_DINHEIRO", pedido.getCodigoFicha(),
                         "valor " + pedido.getValor(), request.getRemoteAddr());
             }
 
@@ -292,5 +297,46 @@ public class CaixaController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data) {
         LocalDate dia = (data != null) ? data : LocalDate.now(ZoneId.of(fusoPadaria));
         return ResponseEntity.ok(painelService.gerar(dia));
+    }
+
+    @GetMapping("/fila")
+    public ResponseEntity<FilaCaixaResponse> fila() {
+        ZoneId fuso = ZoneId.of(fusoPadaria);
+        LocalDate hoje = LocalDate.now(fuso);
+        OffsetDateTime inicio = hoje.atStartOfDay(fuso).toOffsetDateTime();
+        OffsetDateTime fimExclusivo = hoje.plusDays(1).atStartOfDay(fuso).toOffsetDateTime();
+
+        List<StatusPedido> abertos = List.of(
+                StatusPedido.PAGO,
+                StatusPedido.IMPRIMINDO,
+                StatusPedido.IMPRESSO,
+                StatusPedido.ERRO_IMPRESSAO);
+
+        List<Pedido> pedidos = repository
+                .findByStatusInAndPagoEmGreaterThanEqualAndPagoEmLessThanOrderByPagoEmDesc(
+                        abertos, inicio, fimExclusivo);
+
+        long errosImpressao = repository.countByStatusAndPagoEmGreaterThanEqualAndPagoEmLessThan(
+                StatusPedido.ERRO_IMPRESSAO, inicio, fimExclusivo);
+        long travadosImpressao = repository
+                .countByStatusAndImpressaoIniciadaEmLessThanAndPagoEmGreaterThanEqualAndPagoEmLessThan(
+                        StatusPedido.IMPRIMINDO,
+                        OffsetDateTime.now().minusMinutes(MINUTOS_IMPRESSAO_TRAVADA),
+                        inicio,
+                        fimExclusivo);
+
+        List<FilaCaixaResponse.ItemFila> itens = pedidos.stream()
+                .map(p -> new FilaCaixaResponse.ItemFila(
+                        p.getTxid(),
+                        p.getCodigoFicha(),
+                        p.getValor(),
+                        p.getFormaPagamento(),
+                        p.getStatus(),
+                        p.getNomePagador(),
+                        p.getPagoEm(),
+                        p.getImpressoEm()))
+                .toList();
+
+        return ResponseEntity.ok(new FilaCaixaResponse(hoje, errosImpressao, travadosImpressao, itens));
     }
 }

@@ -1,15 +1,13 @@
 package com.padaria.pixprint.controller;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Comparator;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
@@ -22,6 +20,9 @@ import org.springframework.web.bind.annotation.*;
 
 import com.padaria.pixprint.audit.AuditoriaService;
 import com.padaria.pixprint.dto.LoginRequest;
+import com.padaria.pixprint.model.PerfilCaixa;
+import com.padaria.pixprint.model.UsuarioCaixa;
+import com.padaria.pixprint.service.UsuarioCaixaService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -36,30 +37,27 @@ public class CaixaAuthController {
     private static final int MAX_FALHAS_IP = 30;
     private static final int MAX_TENTATIVAS_RASTREADAS = 2000;
     private static final Duration BLOQUEIO = Duration.ofMinutes(5);
-    private static final Duration VALIDADE_SESSAO = Duration.ofHours(12);
+    private static final Duration VALIDADE_SESSAO_OPERADOR = Duration.ofHours(12);
+    private static final Duration VALIDADE_SESSAO_DONO = Duration.ofMinutes(30);
     private static final Duration ESQUECER_FALHAS_APOS = Duration.ofMinutes(15);
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final Base64.Encoder TOKEN_ENCODER = Base64.getUrlEncoder().withoutPadding();
 
-    private record Sessao(String usuario, Instant expiraEm) {}
+    public record SessaoAtiva(String usuario, PerfilCaixa perfil, Instant expiraEm) {}
     private record TentativaLogin(int falhas, Instant bloqueadoAte, Instant ultimaFalha) {}
-
-    @Value("${caixa.usuario}")
-    private String usuarioEsperado;
-
-    @Value("${caixa.senha}")
-    private String senhaEsperada;
 
     @Value("${caixa.max-sessoes:50}")
     private int maxSessoes = 50;
 
     private final AuditoriaService auditoria;
-    private final Map<String, Sessao> sessoesAtivas = new ConcurrentHashMap<>();
+    private final UsuarioCaixaService usuarioService;
+    private final Map<String, SessaoAtiva> sessoesAtivas = new ConcurrentHashMap<>();
     private final Map<String, TentativaLogin> tentativas = new ConcurrentHashMap<>();
 
-    public CaixaAuthController(AuditoriaService auditoria) {
+    public CaixaAuthController(AuditoriaService auditoria, UsuarioCaixaService usuarioService) {
         this.auditoria = auditoria;
+        this.usuarioService = usuarioService;
     }
 
     @PostMapping("/login")
@@ -67,9 +65,9 @@ public class CaixaAuthController {
         String ip = request.getRemoteAddr();
         Instant agora = Instant.now();
 
-        String usuario = Objects.toString(body.usuario(), "");
+        String usuario = UsuarioCaixaService.normalizarUsuario(body.usuario());
         String senha = Objects.toString(body.senha(), "");
-        String chaveUsuario = "u:" + ip + "|" + usuario.toLowerCase(Locale.ROOT);
+        String chaveUsuario = "u:" + ip + "|" + usuario;
         String chaveIp = "ip:" + ip;
 
         if (estaBloqueado(chaveIp, agora) || estaBloqueado(chaveUsuario, agora)) {
@@ -77,7 +75,8 @@ public class CaixaAuthController {
                     .body(Map.of("erro", "Muitas tentativas incorretas. Aguarde 5 minutos."));
         }
 
-        if (!credenciaisValidas(usuario, senha)) {
+        Optional<UsuarioCaixa> autenticado = usuarioService.autenticar(usuario, senha);
+        if (autenticado.isEmpty()) {
             TentativaLogin tUser = registrarFalha(chaveUsuario, MAX_FALHAS_USUARIO, agora);
             TentativaLogin tIp = registrarFalha(chaveIp, MAX_FALHAS_IP, agora);
 
@@ -88,7 +87,7 @@ public class CaixaAuthController {
             }
 
             // Evita gravar senha digitada por engano no campo de usuário em logs/auditoria
-            String usuarioAudit = usuarioBate(usuario) ? usuarioEsperado : "(nao-reconhecido)";
+            String usuarioAudit = usuarioService.existeUsuario(usuario) ? usuario : "(nao-reconhecido)";
             int numTentativa = tUser != null ? tUser.falhas() : 0;
             log.warn("Falha de login do caixa: ip={} usuario={} tentativa={}", ip, usuarioAudit, numTentativa);
             auditoria.registrar(usuarioAudit, "LOGIN_FALHA", null, "tentativa " + numTentativa, ip);
@@ -97,21 +96,31 @@ public class CaixaAuthController {
                     .body(Map.of("erro", "Usuário ou senha inválidos."));
         }
 
+        UsuarioCaixa user = autenticado.get();
         tentativas.remove(chaveUsuario);
         String token = gerarToken();
-        inserirSessaoComLimite(token, new Sessao(usuario, agora.plus(VALIDADE_SESSAO)), agora);
+        Duration validade = (user.getPerfil() == PerfilCaixa.DONO)
+                ? VALIDADE_SESSAO_DONO
+                : VALIDADE_SESSAO_OPERADOR;
+        Instant expiraEm = agora.plus(validade);
 
-        log.info("Login do caixa: usuario={} ip={}", usuario, ip);
-        auditoria.registrar(usuario, "LOGIN_OK", null, null, ip);
+        inserirSessaoComLimite(token, new SessaoAtiva(user.getUsuario(), user.getPerfil(), expiraEm), agora);
 
-        return ResponseEntity.ok(Map.of("token", token, "usuario", usuario));
+        log.info("Login do caixa: usuario={} perfil={} ip={}", user.getUsuario(), user.getPerfil(), ip);
+        auditoria.registrar(user.getUsuario(), "LOGIN_OK", null, "perfil=" + user.getPerfil().name(), ip);
+
+        return ResponseEntity.ok(Map.of(
+                "token", token,
+                "usuario", user.getUsuario(),
+                "perfil", user.getPerfil().name(),
+                "expiraEm", expiraEm.toString()));
     }
 
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@RequestHeader(value = "X-Caixa-Token", required = false) String token,
                                        HttpServletRequest request) {
         if (token != null) {
-            Sessao sessao = sessoesAtivas.remove(token);
+            SessaoAtiva sessao = sessoesAtivas.remove(token);
             if (sessao != null) {
                 auditoria.registrar(sessao.usuario(), "LOGOUT", null, null, request.getRemoteAddr());
             }
@@ -119,19 +128,47 @@ public class CaixaAuthController {
         return ResponseEntity.ok().build();
     }
 
+    @GetMapping("/me")
+    public ResponseEntity<Map<String, String>> me(@RequestHeader("X-Caixa-Token") String token) {
+        SessaoAtiva sessao = getSessao(token);
+        if (sessao == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("erro", "Sessão expirada ou não autenticada."));
+        }
+        return ResponseEntity.ok(Map.of(
+                "usuario", sessao.usuario(),
+                "perfil", sessao.perfil().name(),
+                "expiraEm", sessao.expiraEm().toString()));
+    }
+
     public boolean isSessaoValida(String token) {
-        return getUsuarioDaSessao(token) != null;
+        return getSessao(token) != null;
+    }
+
+    public SessaoAtiva getSessao(String token) {
+        if (token == null || token.isBlank()) return null;
+        SessaoAtiva sessao = sessoesAtivas.get(token);
+        if (sessao == null) return null;
+        if (Instant.now().isAfter(sessao.expiraEm())) {
+            sessoesAtivas.remove(token, sessao);
+            return null;
+        }
+        return sessao;
     }
 
     public String getUsuarioDaSessao(String token) {
-        if (token == null || token.isBlank()) return null;
-        Sessao sessao = sessoesAtivas.get(token);
-        if (sessao == null) return null;
-        if (Instant.now().isAfter(sessao.expiraEm())) {
-            sessoesAtivas.remove(token);
-            return null;
-        }
-        return sessao.usuario();
+        SessaoAtiva sessao = getSessao(token);
+        return sessao != null ? sessao.usuario() : null;
+    }
+
+    public PerfilCaixa getPerfilDaSessao(String token) {
+        SessaoAtiva sessao = getSessao(token);
+        return sessao != null ? sessao.perfil() : null;
+    }
+
+    public void encerrarSessoesDoUsuario(String usuario) {
+        String norm = UsuarioCaixaService.normalizarUsuario(usuario);
+        sessoesAtivas.values().removeIf(s -> s.usuario().equals(norm));
     }
 
     @Scheduled(fixedDelay = 600_000)
@@ -179,7 +216,7 @@ public class CaixaAuthController {
         });
     }
 
-    private void inserirSessaoComLimite(String token, Sessao novaSessao, Instant agora) {
+    private synchronized void inserirSessaoComLimite(String token, SessaoAtiva novaSessao, Instant agora) {
         int limite = Math.max(maxSessoes, 1);
         if (sessoesAtivas.size() >= limite) {
             sessoesAtivas.values().removeIf(s -> agora.isAfter(s.expiraEm()));
@@ -201,28 +238,5 @@ public class CaixaAuthController {
         byte[] bytes = new byte[32];
         SECURE_RANDOM.nextBytes(bytes);
         return TOKEN_ENCODER.encodeToString(bytes);
-    }
-
-    private boolean usuarioBate(String user) {
-        if (usuarioEsperado == null || usuarioEsperado.isBlank()) {
-            return false;
-        }
-        return MessageDigest.isEqual(
-                usuarioEsperado.getBytes(StandardCharsets.UTF_8),
-                user.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private boolean credenciaisValidas(String user, String pass) {
-        if (usuarioEsperado == null || usuarioEsperado.isBlank()
-                || senhaEsperada == null || senhaEsperada.isBlank()) {
-            return false;
-        }
-        boolean userOk = MessageDigest.isEqual(
-                usuarioEsperado.getBytes(StandardCharsets.UTF_8),
-                user.getBytes(StandardCharsets.UTF_8));
-        boolean passOk = MessageDigest.isEqual(
-                senhaEsperada.getBytes(StandardCharsets.UTF_8),
-                pass.getBytes(StandardCharsets.UTF_8));
-        return userOk && passOk;
     }
 }
